@@ -92,7 +92,19 @@ const CLOSURES = {
   custom:   { label: 'Custom allowance',    mm: null },
 };
 const WRIST_PRESETS = [{ cm: 14, l: 'XS' }, { cm: 15, l: 'S' }, { cm: 16, l: 'M' }, { cm: 17, l: 'L' }, { cm: 18, l: 'XL' }, { cm: 19, l: 'XXL' }];
-const NECK_PRESETS  = [{ cm: 35, l: 'Collar' }, { cm: 40, l: 'Choker' }, { cm: 45, l: 'Princess' }, { cm: 55, l: 'Matinee' }, { cm: 75, l: 'Opera' }, { cm: 100, l: 'Rope' }];
+// Necklace lengths from our size chart (inches → cm)
+const NECK_PRESETS  = [14, 16, 18, 20, 24, 30, 33].map(inch => ({ inch, cm: Math.round(inch * 25.4) / 10 }));
+// Our size charts (Google Drive folder): bracelet, necklace, ring and anklet guides
+const SIZE_CHART_URL = 'https://drive.google.com/drive/folders/1k7GzinsIIMmA55CzdzUNQu6xBWj1EDvs';
+const PRODUCTS = [{ value: 'bracelet', label: 'Bracelet' }, { value: 'necklace', label: 'Necklace' }, { value: 'ring', label: 'Ring' }, { value: 'keychain', label: 'Keychain' }];
+// Ring sizes from our ring size chart: finger circumference (mm) ↔ US ↔ UK
+const RING_SIZES = [
+  [49, 5, 'J'], [50, 5.5, 'K'], [51, 6, 'L'], [53, 6.5, 'M'], [54, 7, 'N'], [55, 7.5, 'O'], [57, 8, 'P'],
+  [58, 8.5, 'Q'], [59, 9, 'R'], [60, 9.5, 'S'], [62, 10, 'T'], [63, 10.5, 'U'], [64, 11, 'V'], [66, 11.5, 'W'],
+  [67, 12, 'X'], [68, 12.5, 'Y'], [70, 13, 'Z'], [71, 13.5, 'Z1'], [72, 14, 'Z2'], [74, 14.5, 'Z3'], [75, 15, 'Z4'],
+].map(([mm, us, uk]) => ({ mm, us, uk }));
+const ringNearest = mm => RING_SIZES.reduce((a, r) => (Math.abs(r.mm - mm) < Math.abs(a.mm - mm) ? r : a));
+const ringLabel = mm => { const r = RING_SIZES.find(q => q.mm === +mm); return r ? `US ${r.us} / UK ${r.uk}` : `${fmtMm(+mm || 0)} mm finger`; };
 
 // Canvas viewBox
 const VB_W = 960, VB_H = 640, CX = 480, CY = 320;
@@ -396,6 +408,7 @@ const STATUS_STYLE = {
   short: { label: 'Too short',  cls: 'bg-amber-50 text-amber-700 ring-amber-200',       bar: 'bg-amber-500',   fill: '#f59e0b' },
   long:  { label: 'Too long',   cls: 'bg-rose-50 text-rose-700 ring-rose-200',          bar: 'bg-rose-500',    fill: '#f43f5e' },
   empty: { label: 'No beads yet', cls: 'bg-slate-50 text-slate-500 ring-slate-200',     bar: 'bg-slate-300',   fill: '#94a3b8' },
+  custom: { label: 'Custom length', cls: 'bg-violet-50 text-violet-700 ring-violet-200',  bar: 'bg-violet-500',  fill: '#8b5cf6' },
 };
 const StatusPill = ({ status }) => <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold ring-1 ${STATUS_STYLE[status].cls}`}>{STATUS_STYLE[status].label}</span>;
 
@@ -420,17 +433,27 @@ function useHistory(init) {
 /* =========================================================================
    8. SIZING MATH
    ========================================================================= */
+// What the cord length should be. Rings: beads sit outside the finger, so the cord through
+// their centres must be longer than the finger by π × bead thickness.
+function targetParts(st, refAcross) {
+  switch (st.product) {
+    case 'necklace': return { baseMm: (+st.necklaceCm || 0) * 10, easeMm: 0 };
+    case 'ring':     return { baseMm: +st.ringMm || 0, easeMm: Math.PI * refAcross };
+    case 'keychain': return { baseMm: (+st.keychainCm || 0) * 10, easeMm: 0 };   // only used to size suggestions
+    default:         return { baseMm: (+st.wristCm || 0) * 10, easeMm: st.ease === 'auto' ? 0.75 * Math.PI * refAcross : EASES[st.ease].cm * 10 };
+  }
+}
+const usesClosure = st => st.product === 'bracelet' || st.product === 'necklace';
 function sizing(beads, st) {
   const total = beads.reduce((a, b) => a + beadLen(b), 0);
-  const claspMm = st.closure === 'custom' ? Math.max(0, +st.customClaspMm || 0) : CLOSURES[st.closure].mm;
+  const claspMm = !usesClosure(st) ? 0 : st.closure === 'custom' ? Math.max(0, +st.customClaspMm || 0) : CLOSURES[st.closure].mm;
   const avgAcross = beads.length ? beads.reduce((a, b) => a + beadAcross(b), 0) / beads.length : 8;
-  const easeMm = st.product === 'bracelet' ? (st.ease === 'auto' ? 0.75 * Math.PI * avgAcross : EASES[st.ease].cm * 10) : 0;
-  const baseMm = (st.product === 'bracelet' ? +st.wristCm : +st.necklaceCm) * 10 || 0;
+  const { baseMm, easeMm } = targetParts(st, avgAcross);
   const targetMm = baseMm + easeMm;
   const finishedMm = total + claspMm;
   const diff = finishedMm - targetMm;
   const tol = Math.max(0, +st.tol || 0);
-  const status = beads.length === 0 ? 'empty' : Math.abs(diff) <= tol ? 'exact' : diff < 0 ? 'short' : 'long';
+  const status = beads.length === 0 ? 'empty' : st.product === 'keychain' ? 'custom' : Math.abs(diff) <= tol ? 'exact' : diff < 0 ? 'short' : 'long';
   const innerMm = finishedMm - Math.PI * avgAcross;
   return { total, claspMm, avgAcross, easeMm, baseMm, targetMm, finishedMm, diff, tol, status, innerMm, requiredMm: targetMm - claspMm };
 }
@@ -444,7 +467,7 @@ function recommend(diff, L, status) {
    9. APP
    ========================================================================= */
 const STORE_KEY = 'beadly-studio-v1';
-const DEFAULT_SETTINGS = { product: 'bracelet', wristCm: 16, ease: 'comfort', necklaceCm: 45, closure: 'stretch', customClaspMm: 10, tol: 3 };
+const DEFAULT_SETTINGS = { product: 'bracelet', wristCm: 16, ease: 'comfort', necklaceCm: 45.7, ringMm: 54, keychainCm: 10, closure: 'stretch', customClaspMm: 10, tol: 3 };
 
 // With your own beads every bead keeps its real (photographed) size
 function buildSeq(g, { palette, size, rng }) {
@@ -659,14 +682,15 @@ function App() {
       const rng = mulberry32(seed * 1009 + gi * 7919 + hashStr(palette));
       const { seq, pool } = buildSeq(g, { palette, size: 8, rng });
       const refSize = pool.reduce((a, m) => a + m.size * acrossF(m), 0) / pool.length;
-      const easeMm = settings.product === 'bracelet' ? (settings.ease === 'auto' ? 0.75 * Math.PI * refSize : EASES[settings.ease].cm * 10) : 0;
-      const target = sz.baseMm + easeMm;
+      const parts = targetParts(settings, refSize);
+      const target = parts.baseMm + parts.easeMm;
       const best = fitSequence(seq, target - sz.claspMm);
       const diff = best.L + sz.claspMm - target;
-      return { ...g, items: best.arr, length: best.L, target, status: Math.abs(diff) <= sz.tol ? 'exact' : diff < 0 ? 'short' : 'long', diff };
+      const status = settings.product === 'keychain' ? 'custom' : Math.abs(diff) <= sz.tol ? 'exact' : diff < 0 ? 'short' : 'long';
+      return { ...g, items: best.arr, length: best.L, target, status, diff };
     });
     return items;
-  }, [seed, palette, sz.baseMm, sz.claspMm, sz.tol, settings.product, settings.ease]);
+  }, [seed, palette, settings, sz.claspMm, sz.tol]);
 
   const applySuggestion = sg => {
     hist.commit(sg.items.map(it => makeBead(it.mat, it.size)));
@@ -828,7 +852,7 @@ function App() {
               <div className="mb-3 flex flex-wrap gap-1">{PALETTES.map(p => <Chip key={p.id} active={palette === p.id} onClick={() => setPalette(p.id)}>{p.label}</Chip>)}</div>
               <p className="mb-3 rounded-lg bg-violet-50/70 px-2.5 py-2 text-[11.5px] leading-snug text-violet-700">Built from your own gems, pearls, spacers and charms at their real sizes.</p>
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-[11.5px] text-slate-500">Sized for <b className="text-slate-700">{fmtCm(suggestions[0]?.target || sz.targetMm)}</b> {settings.product}</span>
+                <span className="text-[11.5px] text-slate-500">Sized for <b className="text-slate-700">{settings.product === 'ring' ? ringLabel(settings.ringMm) : fmtCm(suggestions[0]?.target || sz.targetMm)}</b> {settings.product}</span>
                 <button type="button" onClick={() => setSeed(s => s + 1)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11.5px] font-medium text-slate-600 hover:border-violet-300 hover:text-violet-700"><Icon d={I.shuffle} className="w-3.5 h-3.5" />Shuffle</button>
               </div>
               <div className="space-y-2.5">
@@ -867,7 +891,7 @@ function App() {
               {/* ---- strand guides ---- */}
               {layout.kind === 'circular' && (
                 <g>
-                  <circle data-ui="1" cx={CX} cy={CY} r={layout.targetRPx} fill="none" stroke="#c4b5fd" strokeWidth="1.5" strokeDasharray="6 6" />
+                  {settings.product !== 'keychain' && <circle data-ui="1" cx={CX} cy={CY} r={layout.targetRPx} fill="none" stroke="#c4b5fd" strokeWidth="1.5" strokeDasharray="6 6" />}
                   {snap && <circle cx={CX} cy={CY} r={layout.rPx} fill="none" stroke="#cdbb9c" strokeWidth="1.6" />}
                   {snap && sz.claspMm > 0 && (() => {
                     const half = (Math.PI * sz.claspMm) / layout.C; const a1 = -Math.PI / 2 - half, a2 = -Math.PI / 2 + half; const r = layout.rPx;
@@ -887,7 +911,7 @@ function App() {
                   {snap && layout.rPx > 110 && beads.length > 0 && (
                     <g data-ui="1" textAnchor="middle" style={{ pointerEvents: 'none' }}>
                       <text x={CX} y={CY - 14} fontSize="30" fontWeight="700" fill="#1e1b2e">{(sz.finishedMm / 10).toFixed(1)}<tspan fontSize="16" fontWeight="500" fill="#94a3b8"> cm</tspan></text>
-                      <text x={CX} y={CY + 12} fontSize="13" fill="#64748b">{beads.length} beads · target {(sz.targetMm / 10).toFixed(1)} cm</text>
+                      <text x={CX} y={CY + 12} fontSize="13" fill="#64748b">{beads.length} beads · {settings.product === 'keychain' ? 'custom length' : settings.product === 'ring' ? ringLabel(settings.ringMm) : `target ${(sz.targetMm / 10).toFixed(1)} cm`}</text>
                       <rect x={CX - 48} y={CY + 24} width="96" height="22" rx="11" fill={S.fill} opacity=".14" />
                       <text x={CX} y={CY + 39.5} fontSize="12" fontWeight="700" fill={S.fill}>{S.label}{sz.status === 'exact' || sz.status === 'empty' ? '' : ` · ${sz.diff > 0 ? '+' : '−'}${fmtMm(Math.abs(sz.diff))} mm`}</text>
                     </g>
@@ -913,7 +937,7 @@ function App() {
                   })}
                   {sz.claspMm > 0 && beads.length > 0 && (() => { const a = layout.place(sz.total), b = layout.place(Math.min(sz.total + sz.claspMm, layout.rows * layout.rowLen - .01)); const L = Math.max(10, sz.claspMm * layout.scale * .5);
                     return <g><line x1={a.x} x2={a.row === b.row ? b.x : a.x + 20} y1={a.y} y2={a.y} stroke="#c9a24a" strokeWidth="2.6" strokeDasharray="3.5 2" /><g transform={`translate(${(a.x + (a.row === b.row ? b.x : a.x + 20)) / 2},${a.y})`}><ellipse rx={L * .42} ry={L * .24} fill="#f6e7b8" stroke="#b98d2e" strokeWidth="2" /></g></g>; })()}
-                  {(() => { const t = layout.place(Math.min(sz.targetMm, layout.rows * layout.rowLen - .01)); return (
+                  {settings.product !== 'keychain' && (() => { const t = layout.place(Math.min(sz.targetMm, layout.rows * layout.rowLen - .01)); return (
                     <g data-ui="1"><line x1={t.x} x2={t.x} y1={t.y - 40} y2={t.y + 40} stroke="#8b5cf6" strokeWidth="1.5" strokeDasharray="5 4" /><text x={t.x} y={t.y - 46} fontSize="11" fontWeight="600" textAnchor="middle" fill="#7c3aed">target {(sz.targetMm / 10).toFixed(1)} cm</text></g>); })()}
                   <text data-ui="1" x={layout.x0} y={VB_H - 22} fontSize="11.5" fill="#94a3b8">Ruler in cm along the cord{layout.rows > 1 ? ` · strand wraps across ${layout.rows} rows of ${(layout.rowLen / 10).toFixed(1)} cm` : ''}</text>
                 </g>
@@ -949,7 +973,7 @@ function App() {
 
             {/* legend */}
             <div className="pointer-events-none absolute left-3 top-3 rounded-lg bg-white/85 px-2.5 py-1.5 text-[11px] text-slate-500 shadow-sm ring-1 ring-slate-200/70 backdrop-blur">
-              <div className="flex items-center gap-1.5"><span className="inline-block h-0 w-5 border-t-2 border-dashed border-violet-300" />Target {fmtCm(sz.targetMm)}</div>
+              {settings.product !== 'keychain' && <div className="flex items-center gap-1.5"><span className="inline-block h-0 w-5 border-t-2 border-dashed border-violet-300" />Target {fmtCm(sz.targetMm)}</div>}
               {snap && <div className="flex items-center gap-1.5"><span className="inline-block h-0 w-5 border-t-2 border-[#cdbb9c]" />Your strand {fmtCm(sz.finishedMm)}</div>}
               {!snap && <div className="flex items-center gap-1.5"><span className="inline-block h-0 w-5 border-t border-dotted border-violet-400" />Bead order</div>}
             </div>
@@ -962,7 +986,7 @@ function App() {
           </div>
 
           <div className="mt-3 flex w-full max-w-[1040px] items-center justify-between text-[11.5px] text-slate-500">
-            <span><b className="text-slate-700">{beads.length}</b> beads · beads {fmtMm(sz.total)} mm + closure {fmtMm(sz.claspMm)} mm = <b className="text-slate-700">{fmtCm(sz.finishedMm)}</b> ({fmtIn(sz.finishedMm)})</span>
+            <span><b className="text-slate-700">{beads.length}</b> beads · {usesClosure(settings) ? `beads ${fmtMm(sz.total)} mm + closure ${fmtMm(sz.claspMm)} mm = ` : 'length '}<b className="text-slate-700">{fmtCm(sz.finishedMm)}</b> ({fmtIn(sz.finishedMm)})</span>
             <span className="text-slate-400">{snap ? 'Drag a bead along the strand to reorder' : 'Drag beads anywhere'} · Del removes · Alt+←/→ reorders · Ctrl+Z undo</span>
           </div>
 
@@ -1005,9 +1029,13 @@ function App() {
           </Card>
 
           {/* sizing */}
-          <Card title="Size & fit">
-            <Segmented value={settings.product} onChange={v => patch({ product: v, closure: v === 'necklace' ? 'lobster' : 'stretch' })}
-              options={[{ value: 'bracelet', label: 'Bracelet' }, { value: 'necklace', label: 'Necklace' }]} />
+          <Card title="Size & fit" right={settings.product !== 'keychain' && (
+            <a href={SIZE_CHART_URL} target="_blank" rel="noopener noreferrer" title="Open our size charts (Google Drive)"
+              className="inline-flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11.5px] font-semibold text-violet-700 hover:bg-violet-100">
+              Size chart <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7" /><path d="M8 7h9v9" /></svg>
+            </a>)}>
+            <Segmented size="sm" value={settings.product} onChange={v => { patch({ product: v, closure: v === 'necklace' ? 'lobster' : 'stretch' }); setView(v === 'keychain' ? 'linear' : 'circular'); }}
+              options={PRODUCTS} />
 
             {settings.product === 'bracelet' ? (
               <>
@@ -1023,27 +1051,44 @@ function App() {
                   {Object.entries(EASES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                 </select>
               </>
+            ) : settings.product === 'ring' ? (
+              <>
+                <label className="mt-3 block text-[11px] font-medium text-slate-400">Ring size</label>
+                <select value={settings.ringMm} onChange={e => patch({ ringMm: +e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] font-semibold outline-none focus:border-violet-400">
+                  {RING_SIZES.map(r => <option key={r.mm} value={r.mm}>US {r.us} · UK {r.uk} · {r.mm} mm around</option>)}
+                  {!RING_SIZES.some(r => r.mm === +settings.ringMm) && <option value={settings.ringMm}>Custom · {fmtMm(+settings.ringMm || 0)} mm around</option>}
+                </select>
+                <label className="mt-2 block text-[11px] font-medium text-slate-400">…or finger measurement (paper strip around the finger)</label>
+                <div className="relative mt-1"><input type="number" step="0.5" min="30" max="100" value={settings.ringMm} onChange={e => patch({ ringMm: e.target.value })} className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 pr-10 text-[13px] font-semibold outline-none focus:border-violet-400" /><span className="pointer-events-none absolute right-2.5 top-1.5 text-[12px] text-slate-400">mm</span></div>
+                <p className="mt-1.5 text-[11px] leading-snug text-slate-400">Beads sit outside the finger, so the cord through them is longer than the finger by π × the bead thickness. That's added for you.</p>
+              </>
+            ) : settings.product === 'keychain' ? (
+              <>
+                <p className="mt-3 rounded-lg bg-violet-50/70 px-2.5 py-2 text-[11.5px] leading-snug text-violet-700">Keychains are custom, so there's no size guide. Add beads until it looks right; the length is shown below.</p>
+                <label className="mt-3 block text-[11px] font-medium text-slate-400">Rough length (only used for suggested designs)</label>
+                <div className="relative mt-1"><input type="number" step="0.5" min="2" max="60" value={settings.keychainCm} onChange={e => patch({ keychainCm: e.target.value })} className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 pr-9 text-[13px] font-semibold outline-none focus:border-violet-400" /><span className="pointer-events-none absolute right-2.5 top-1.5 text-[12px] text-slate-400">cm</span></div>
+              </>
             ) : (
               <>
                 <label className="mt-3 block text-[11px] font-medium text-slate-400">Finished necklace length</label>
                 <div className="relative mt-1"><input type="number" step="0.5" min="20" max="200" value={settings.necklaceCm} onChange={e => patch({ necklaceCm: e.target.value })} className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 pr-9 text-[13px] font-semibold outline-none focus:border-violet-400" /><span className="pointer-events-none absolute right-2.5 top-1.5 text-[12px] text-slate-400">cm</span></div>
-                <div className="mt-1.5 flex flex-wrap gap-1">{NECK_PRESETS.map(p => <Chip key={p.cm} active={+settings.necklaceCm === p.cm} onClick={() => patch({ necklaceCm: p.cm })}>{p.l} {p.cm}</Chip>)}</div>
+                <div className="mt-1.5 flex flex-wrap gap-1">{NECK_PRESETS.map(p => <Chip key={p.inch} active={+settings.necklaceCm === p.cm} onClick={() => patch({ necklaceCm: p.cm })} title={`${p.cm} cm`}>{p.inch}″ · {p.cm}</Chip>)}</div>
               </>
             )}
 
-            <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
-              <div>
+            {settings.product !== 'keychain' && <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+              {usesClosure(settings) ? <div>
                 <label className="block text-[11px] font-medium text-slate-400">Closure / slack allowance</label>
                 <select value={settings.closure} onChange={e => patch({ closure: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] outline-none focus:border-violet-400">
                   {Object.entries(CLOSURES).map(([k, v]) => <option key={k} value={k}>{v.label}{v.mm != null ? ` (${v.mm} mm)` : ''}</option>)}
                 </select>
-              </div>
+              </div> : <div className="self-end pb-1.5 text-[11.5px] text-slate-500">Stretch cord, no clasp</div>}
               <div>
                 <label className="block text-[11px] font-medium text-slate-400">Tolerance</label>
                 <div className="relative mt-1 w-[74px]"><input type="number" min="0" max="20" step="0.5" value={settings.tol} onChange={e => patch({ tol: e.target.value })} className="h-[30px] w-full rounded-lg border border-slate-200 bg-white px-2 pr-7 text-[12.5px] outline-none focus:border-violet-400" /><span className="pointer-events-none absolute right-2 top-1.5 text-[11px] text-slate-400">±mm</span></div>
               </div>
-            </div>
-            {settings.closure === 'custom' && (
+            </div>}
+            {usesClosure(settings) && settings.closure === 'custom' && (
               <div className="relative mt-2"><input type="number" min="0" max="100" value={settings.customClaspMm} onChange={e => patch({ customClaspMm: e.target.value })} className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 pr-10 text-[13px] outline-none focus:border-violet-400" /><span className="pointer-events-none absolute right-2.5 top-1.5 text-[12px] text-slate-400">mm</span></div>
             )}
 
@@ -1051,9 +1096,9 @@ function App() {
             <div className="mt-3.5 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-100">
               <div className="flex items-center justify-between">
                 <StatusPill status={sz.status} />
-                <span className={`text-[13px] font-bold ${sz.status === 'exact' ? 'text-emerald-600' : sz.status === 'short' ? 'text-amber-600' : sz.status === 'long' ? 'text-rose-600' : 'text-slate-400'}`}>{sz.status === 'empty' ? '—' : `${sz.diff >= 0 ? '+' : '−'}${fmtMm(Math.abs(sz.diff))} mm`}</span>
+                <span className={`text-[13px] font-bold ${sz.status === 'exact' ? 'text-emerald-600' : sz.status === 'short' ? 'text-amber-600' : sz.status === 'long' ? 'text-rose-600' : sz.status === 'custom' ? 'text-violet-600' : 'text-slate-400'}`}>{sz.status === 'empty' ? '—' : sz.status === 'custom' ? fmtCm(sz.finishedMm) : `${sz.diff >= 0 ? '+' : '−'}${fmtMm(Math.abs(sz.diff))} mm`}</span>
               </div>
-              {(() => {
+              {settings.product !== 'keychain' && (() => {
                 const maxV = Math.max(sz.targetMm, sz.finishedMm) * 1.12 || 1;
                 return (
                   <div className="relative mt-2.5 h-2.5 rounded-full bg-slate-200">
@@ -1064,9 +1109,12 @@ function App() {
               })()}
               <dl className="mt-3 space-y-1 text-[12px]">
                 <div className="flex justify-between"><dt className="text-slate-500">Beads ({beads.length})</dt><dd className="font-medium tabular-nums">{fmtMm(sz.total)} mm</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">+ Closure allowance</dt><dd className="font-medium tabular-nums">{fmtMm(sz.claspMm)} mm</dd></div>
+                {usesClosure(settings) && <div className="flex justify-between"><dt className="text-slate-500">+ Closure allowance</dt><dd className="font-medium tabular-nums">{fmtMm(sz.claspMm)} mm</dd></div>}
                 <div className="flex justify-between border-t border-slate-200 pt-1"><dt className="font-semibold text-slate-700">Finished length</dt><dd className="font-semibold tabular-nums">{fmtCm(sz.finishedMm)} <span className="font-normal text-slate-400">{fmtIn(sz.finishedMm)}</span></dd></div>
-                <div className="flex justify-between"><dt className="text-slate-500">Target{settings.product === 'bracelet' ? ` (wrist ${(+settings.wristCm).toFixed(1)} + ease ${(sz.easeMm / 10).toFixed(1)})` : ''}</dt><dd className="font-medium tabular-nums">{fmtCm(sz.targetMm)}</dd></div>
+                {settings.product !== 'keychain' && <div className="flex justify-between"><dt className="text-slate-500">Target{settings.product === 'bracelet' ? ` (wrist ${(+settings.wristCm).toFixed(1)} + ease ${(sz.easeMm / 10).toFixed(1)})` : settings.product === 'ring' ? ` (finger ${fmtMm(sz.baseMm)} + beads ${fmtMm(sz.easeMm)} mm)` : ''}</dt><dd className="font-medium tabular-nums">{fmtCm(sz.targetMm)}</dd></div>}
+                {settings.product === 'ring' && beads.length > 0 && (
+                  <div className="flex justify-between"><dt className="text-slate-500" title="Cord length minus π × average bead thickness">Inner opening ≈</dt><dd className={`font-medium tabular-nums ${Math.abs(sz.innerMm - sz.baseMm) > sz.tol ? 'text-amber-600' : ''}`}>{fmtMm(sz.innerMm)} mm <span className="font-normal text-slate-400">(≈ US {ringNearest(sz.innerMm).us})</span></dd></div>
+                )}
                 {settings.product === 'bracelet' && beads.length > 0 && (
                   <div className="flex justify-between"><dt className="text-slate-500" title="Cord length minus π × average bead thickness">Inner opening ≈</dt><dd className={`font-medium tabular-nums ${sz.innerMm < sz.baseMm ? 'text-amber-600' : ''}`}>{fmtCm(sz.innerMm)}</dd></div>
                 )}
