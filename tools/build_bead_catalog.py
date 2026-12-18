@@ -18,7 +18,8 @@ millimetres with PX_PER_MM, picks an average colour and writes catalog.js.
 
 Hand edits survive a re-run: if catalog.js already exists, the fields `name`,
 `kind`, `anchor`, `alongMm` and `tags` of each entry (matched by `file`) are
-kept, as is the top-level `pxPerMm`. `mm` is kept only if it was edited by hand;
+kept, as is the top-level `pxPerMm`. `mm` is kept if it was edited by hand or
+entered in the studio's Add bead window (`mmLocked`);
 otherwise it is re-measured, so changing `pxPerMm` rescales every bead.
 """
 import hashlib
@@ -36,7 +37,7 @@ ROOT = os.path.join("assets", "beads")
 OUT = os.path.join(ROOT, "catalog.js")
 PX_PER_MM = 7.5          # default photo scale: a 60 px gem = 8 mm
 ALPHA_MIN = 20           # alpha above this counts as part of the bead
-KEEP = ("name", "kind", "anchor", "alongMm", "tags")
+KEEP = ("name", "kind", "anchor", "alongMm", "tags", "mmLocked")
 
 CATEGORY_LABEL = {"gems": "Gems", "pearls": "Pearls", "spacers": "Spacers",
                   "charms": "Charms", "bails": "Bails", "roundglass": "Round Glass"}
@@ -158,7 +159,7 @@ def main():
             old = existing.get(rel)
             if old:
                 entry.update({k: old[k] for k in KEEP if k in old})
-                if old.get("_mmEdited"):
+                if old.get("_mmEdited") or old.get("mmLocked"):   # mmLocked: size typed in the studio
                     entry["mm"] = old["mm"]
             beads.append(entry)
 

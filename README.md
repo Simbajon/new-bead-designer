@@ -13,7 +13,7 @@ There's nothing to install. It runs in any modern browser (Chrome, Edge, Safari,
 1. [Designing a piece](#1-designing-a-piece)
 2. [Getting the size right](#2-getting-the-size-right)
 3. [Letting the studio suggest a design](#3-letting-the-studio-suggest-a-design)
-4. [Adding new beads (naming rules)](#4-adding-new-beads-naming-rules)
+4. [Adding new beads](#4-adding-new-beads)
 5. [Fixing a bead's name, size or how it hangs](#5-fixing-a-beads-name-size-or-how-it-hangs)
 6. [Publishing changes to the website](#6-publishing-changes-to-the-website)
 7. [Troubleshooting](#7-troubleshooting)
@@ -103,7 +103,28 @@ Suggestions use our gems and pearls as the main beads and our gold or silver spa
 
 ---
 
-## 4. Adding new beads (naming rules)
+## 4. Adding new beads
+
+### The easy way: the ＋ Add bead button
+
+1. In the **Beads** tab, click **＋ Add bead**.
+2. **First time only:** the studio asks for a GitHub access token, so it's allowed to save beads to the repository. Follow the steps on that screen: create a *fine-grained token* for **new-bead-designer** with **Contents: Read and write**, then paste it in. The token is remembered in that browser. The repository belongs to the **Simbajon** GitHub account, so create the token while signed in to that account.
+3. **Choose a photo** of one bead, or drag it in. A photo on white paper or plain cloth is fine: leave **Remove plain background** ticked and use the slider until only the bead is left. A PNG that's already cut out is used as it is.
+4. Fill in:
+   - the **name**, for example *Sky Blue Crystal*
+   - the **type**: Gems, Pearls, Spacers, Charms, Bails, or a new type
+   - the **colour**: this decides which palettes use the bead (see the colour table below)
+   - the **real size in mm** of the longest side, measured with a ruler
+   - **how it goes on the cord**: *through it* like a bead, or *hangs from a loop* like a charm. Charms and bails switch to "hangs" automatically.
+5. Check the **real-size check**, which shows the new bead next to one of your gems at true scale. Then click **Save bead**.
+
+The bead can be used straight away. It's on the website for everyone a minute or two later, once GitHub rebuilds the site. Photos added this way don't have to match the scale of the old photos, because the size you type is used.
+
+**To fix or remove a bead:** click it on the canvas, then **Edit this bead's details** (right-hand panel). You can change its name, size or how it hangs, or **Delete bead**. To change a bead's type or colour, delete it and add it again.
+
+> If you add beads with the button and *also* work with the files on your computer, run `git pull` before changing anything locally. The button saves straight to GitHub.
+
+### The manual way: folders and naming rules
 
 All the bead photos live in **`assets/beads/`**. The folders a photo is in, and the words in its file name, tell the studio what the bead is. **Following these rules is how a new bead shows up correctly.**
 
@@ -201,7 +222,7 @@ If `py` doesn't work, use `python` instead. It prints how many beads it found an
 
 ## 5. Fixing a bead's name, size or how it hangs
 
-You can open `assets/beads/catalog.js` in VS Code and edit it by hand. Each bead is one line. **Your edits are kept** when you rebuild the list later. You can change these parts of a line:
+The easiest way is **Edit this bead's details** in the studio (section 4). You can also open `assets/beads/catalog.js` in VS Code and edit it by hand. Each bead is one line. **Your edits are kept** when you rebuild the list later. You can change these parts of a line:
 
 | Field | What it means | Example |
 |---|---|---|
@@ -248,6 +269,9 @@ The website updates a minute or two later. If you still see the old version, pre
 | A new bead doesn't appear | Rebuild the list (section 4). Check the script's "skipped" messages. The photo must be a PNG with a transparent background. |
 | A bead looks the wrong size | Set its `"mm"` in `catalog.js` (section 5), or check the photo was taken at the same scale as the others. |
 | A charm hangs from the wrong spot | Change its `"anchor"` in `catalog.js` (section 5). |
+| Add bead says GitHub didn't accept the token | The token is mistyped or has expired. Click **disconnect** at the bottom of the Add bead window and connect again with a new token. |
+| Add bead says the token isn't allowed to change the repository | Create the token again with **Only select repositories → new-bead-designer** and **Contents: Read and write**. |
+| Bits of the bead disappear when removing the background | Move the slider toward **Gentle**, or photograph it on plain white paper with even light. |
 | The website didn't update after pushing | Wait two minutes, then press Ctrl + Shift + R. |
 | The design disappeared | Designs are saved per browser. Open the studio in the browser you used before. |
 | The page is blank | Check your internet connection. The studio loads a few free tools from the internet when it opens. |

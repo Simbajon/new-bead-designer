@@ -37,29 +37,71 @@ const { useState, useMemo, useRef, useEffect, useCallback } = React;
 /* =========================================================================
    1. CATALOG (your bead photos, from assets/beads/catalog.js) & CONSTANTS
    ========================================================================= */
-const USER_ASSETS = (window.BEADLY_ASSETS && Array.isArray(window.BEADLY_ASSETS.beads)) ? window.BEADLY_ASSETS : null;
-const USER_CATALOG = USER_ASSETS ? USER_ASSETS.beads.filter(b => b && b.file && Array.isArray(b.box) && b.mm > 0).map(b => {
+const USER_ASSETS = (window.BEADLY_ASSETS && Array.isArray(window.BEADLY_ASSETS.beads)) ? window.BEADLY_ASSETS : { base: 'assets/beads/', pxPerMm: 7.5, beads: [] };
+const ASSET_BASE = USER_ASSETS.base || 'assets/beads/';
+const beadId = file => 'u-' + file.toLowerCase().replace(/\.png$/, '').replace(/[^a-z0-9]+/g, '-');
+const validEntry = b => b && b.file && Array.isArray(b.box) && b.mm > 0;
+// One catalog.js entry → the bead the studio works with
+function toMat(b, url) {
   const [bx, by, bw, bh] = b.box;
   const longest = Math.max(bw, bh);
   const dangle = b.kind === 'dangle';
   return {
-    id: 'u-' + b.file.toLowerCase().replace(/\.png$/, '').replace(/[^a-z0-9]+/g, '-'),
+    id: beadId(b.file), file: b.file, entry: b,
     name: b.name, color: b.color || '#999999', size: +b.mm,
     group: b.category || 'My beads', colorGroup: b.colorGroup || '', tags: b.tags || [],
     spacer: !!b.spacer || b.category === 'Spacers', dangle,
-    url: (USER_ASSETS.base || 'assets/beads/') + b.file.split('/').map(encodeURIComponent).join('/'),
+    url: url || ASSET_BASE + b.file.split('/').map(encodeURIComponent).join('/'),
     box: b.box, img: b.img || [300, 300], anchor: b.anchor || (dangle ? [0.5, 0.04] : [0.5, 0.5]),
     // strung length & thickness as multiples of the bead's size (its longest side in mm)
     alongF: dangle ? (b.alongMm || 3) / b.mm : bw / longest,
     acrossF: dangle ? Math.min(1, 2.5 / b.mm) : bh / longest,
     outF: dangle ? (bh / longest) * (1 - (b.anchor ? b.anchor[1] : 0.04)) : (bh / longest) / 2,   // reach beyond the cord
   };
-}) : [];
+}
 const GROUP_ORDER = ['Gems', 'Pearls', 'Round Glass', 'Spacers', 'Charms', 'Bails'];
-const USER_GROUPS = [...new Set(USER_CATALOG.map(m => m.group))].sort((a, b) => ((GROUP_ORDER.indexOf(a) + 1) || 99) - ((GROUP_ORDER.indexOf(b) + 1) || 99));
-const HAS_USER = USER_CATALOG.length > 0;
-const CATALOG = USER_CATALOG;
+// These three stay the same objects for the whole session; beads added in the studio are pushed into them
+const CATALOG = USER_ASSETS.beads.filter(validEntry).map(b => toMat(b));
 const MAT = Object.fromEntries(CATALOG.map(m => [m.id, m]));
+const USER_GROUPS = [];
+function refreshGroups() {
+  const g = [...new Set(CATALOG.map(m => m.group))].sort((a, b) => ((GROUP_ORDER.indexOf(a) + 1) || 99) - ((GROUP_ORDER.indexOf(b) + 1) || 99));
+  USER_GROUPS.splice(0, USER_GROUPS.length, ...g);
+}
+function registerBead(entry, url) {
+  const m = toMat(entry, url);
+  const i = CATALOG.findIndex(q => q.id === m.id);
+  if (i >= 0) CATALOG[i] = m; else CATALOG.push(m);
+  MAT[m.id] = m; refreshGroups();
+  return m;
+}
+function unregisterBead(id) {
+  const i = CATALOG.findIndex(q => q.id === id);
+  if (i >= 0) CATALOG.splice(i, 1);
+  delete MAT[id]; refreshGroups();
+}
+
+// Beads saved from the studio are live on GitHub at once, but the website takes a minute or two
+// to rebuild. Until the published catalog.js catches up, they're kept here so they don't vanish on reload.
+const PENDING_KEY = 'beadly-pending-beads';
+const readPending = () => { try { return JSON.parse(localStorage.getItem(PENDING_KEY)) || []; } catch (e) { return []; } };
+const writePending = list => { try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); } catch (e) {} };
+const sameEntry = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function applyPending() {
+  const keep = [];
+  for (const op of readPending()) {
+    if (!op || !op.file || Date.now() - (op.at || 0) > 2 * 3600 * 1000) continue;   // the site has long since rebuilt
+    const live = USER_ASSETS.beads.find(b => b.file === op.file);
+    if (op.op === 'delete') { if (live) { unregisterBead(beadId(op.file)); keep.push(op); } continue; }
+    if (live && sameEntry(live, op.entry)) continue;                                     // published: nothing to do
+    registerBead(op.entry, op.dataUrl || undefined); keep.push(op);
+  }
+  writePending(keep);
+}
+function addPending(op) { writePending([...readPending().filter(o => o.file !== op.file), { ...op, at: Date.now() }]); }
+applyPending();
+refreshGroups();
+const HAS_USER = CATALOG.length > 0;
 const alongF  = m => m.alongF;
 const acrossF = m => m.acrossF;
 const outF    = m => m.outF;
@@ -431,6 +473,163 @@ function useHistory(init) {
 }
 
 /* =========================================================================
+   7b. ADDING BEADS: photo clean-up and saving to GitHub
+   ========================================================================= */
+const GH_KEY = 'beadly-github';
+const defaultRepo = () => {
+  if (location.hostname.endsWith('.github.io')) {
+    const repo = location.pathname.split('/').filter(Boolean)[0];
+    if (repo) return { owner: location.hostname.split('.')[0], repo, branch: 'main' };
+  }
+  return { owner: 'Simbajon', repo: 'new-bead-designer', branch: 'main' };
+};
+const loadGh = () => { try { const c = JSON.parse(localStorage.getItem(GH_KEY)); return c && c.token ? { ...defaultRepo(), ...c } : null; } catch (e) { return null; } };
+const saveGh = c => { try { c ? localStorage.setItem(GH_KEY, JSON.stringify(c)) : localStorage.removeItem(GH_KEY); } catch (e) {} };
+const ghPath = p => p.split('/').map(encodeURIComponent).join('/');
+const CATALOG_PATH = 'assets/beads/catalog.js';
+
+async function gh(cfg, method, path, body) {
+  let res;
+  try {
+    res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path ? '/' + path : ''}`, {
+      method, cache: 'no-store',
+      headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (e) { throw new Error("Couldn't reach GitHub. Check the internet connection and try again."); }
+  if (res.ok) return res.status === 204 ? null : res.json();
+  let msg = ''; try { msg = (await res.json()).message || ''; } catch (e) {}
+  const err = new Error(
+    res.status === 401 ? "GitHub didn't accept the access token. It may be mistyped or expired. Connect again with a new one."
+    : res.status === 403 ? `This token isn't allowed to change ${cfg.owner}/${cfg.repo}. It needs “Contents: Read and write” for this repository.`
+    : res.status === 404 ? 'not found'
+    : res.status === 409 || res.status === 422 ? 'Someone else changed the bead list at the same moment. Try saving again.'
+    : `GitHub said: ${msg || res.status}`);
+  err.status = res.status; throw err;
+}
+const b64FromText = t => { const bytes = new TextEncoder().encode(t); let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const textFromB64 = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charCodeAt(0)));
+async function ghGetFile(cfg, path) {
+  try { const r = await gh(cfg, 'GET', `contents/${ghPath(path)}?ref=${encodeURIComponent(cfg.branch)}`); return { sha: r.sha, content: r.content }; }
+  catch (e) { if (e.status === 404) return null; throw e; }
+}
+const ghPutFile = (cfg, path, b64, message, sha) => gh(cfg, 'PUT', `contents/${ghPath(path)}`, { message, content: b64, branch: cfg.branch, ...(sha ? { sha } : {}) });
+const ghDeleteFile = (cfg, path, message, sha) => gh(cfg, 'DELETE', `contents/${ghPath(path)}`, { message, sha, branch: cfg.branch });
+
+// catalog.js keeps one bead per line. Edits touch only the lines that change, so the history stays readable.
+const pyJson = v => Array.isArray(v) ? '[' + v.map(pyJson).join(', ') + ']'
+  : v && typeof v === 'object' ? '{' + Object.entries(v).map(([k, x]) => JSON.stringify(k) + ': ' + pyJson(x)).join(', ') + '}'
+  : JSON.stringify(v);
+function parseCatalogText(text) {
+  const m = text.match(/=\s*(\{[\s\S]*\})\s*;?\s*$/);
+  if (!m) throw new Error('catalog.js on GitHub is not in the expected format. Rebuild it with tools/build_bead_catalog.py.');
+  try { return JSON.parse(m[1]); } catch (e) { throw new Error('catalog.js on GitHub has a typing mistake (often a missing or extra comma). Fix it, or rebuild it with tools/build_bead_catalog.py.'); }
+}
+function editCatalogText(text, file, entry /* null = delete */) {
+  const data = parseCatalogText(text);
+  const lines = text.split('\n');
+  const idx = lines.map((l, i) => (/^\s*\{.*"file"\s*:/.test(l) ? i : -1)).filter(i => i >= 0);
+  const contiguous = idx.length > 0 && idx[idx.length - 1] - idx[0] === idx.length - 1;
+  if (contiguous && idx.length === data.beads.length) {
+    let rows = idx.map(i => lines[i].trim().replace(/,$/, ''));
+    const at = rows.findIndex(r => { try { return JSON.parse(r).file === file; } catch (e) { return false; } });
+    if (entry === null) { if (at >= 0) rows.splice(at, 1); }
+    else if (at >= 0) rows[at] = pyJson(entry);
+    else rows.push(pyJson(entry));
+    if (rows.length) return [...lines.slice(0, idx[0]), rows.map(r => '  ' + r).join(',\n'), ...lines.slice(idx[idx.length - 1] + 1)].join('\n');
+  }
+  // not in the usual layout: rewrite the whole file
+  let beads = data.beads.filter(b => b.file !== file);
+  if (entry !== null) { const at = data.beads.findIndex(b => b.file === file); at >= 0 ? beads.splice(at, 0, entry) : beads.push(entry); }
+  return ['// Generated by tools/build_bead_catalog.py. Hand edits to name, mm, kind,', '// anchor, alongMm, tags and pxPerMm are kept when you re-run the script.',
+    'window.BEADLY_ASSETS = {', ` "base": ${JSON.stringify(data.base || 'assets/beads/')},`, ` "pxPerMm": ${JSON.stringify(data.pxPerMm || 7.5)},`, ' "beads": [',
+    beads.map(b => '  ' + pyJson(b)).join(',\n'), ' ]', '};', ''].join('\n');
+}
+// Read catalog.js from GitHub, change one bead, write it back (retrying once if it changed meanwhile)
+async function updateCatalog(cfg, file, entry, message) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const cur = await ghGetFile(cfg, CATALOG_PATH);
+    if (!cur) throw new Error(`There's no ${CATALOG_PATH} on GitHub yet. Build it once with tools/build_bead_catalog.py and push it.`);
+    const next = editCatalogText(textFromB64(cur.content), file, entry);
+    try { return await ghPutFile(cfg, CATALOG_PATH, b64FromText(next), message, cur.sha); }
+    catch (e) { if (attempt === 0 && (e.status === 409 || e.status === 422)) continue; throw e; }
+  }
+}
+
+const CATEGORY_FOLDERS = { Gems: 'gems', Pearls: 'pearls', Spacers: 'spacers', Charms: 'charms', Bails: 'bails', 'Round Glass': 'roundglass' };
+const folderFor = label => CATEGORY_FOLDERS[label] || label.trim().toLowerCase();
+const COLOUR_TAGS = {
+  black: ['mono'], white: ['mono', 'pastel'], clear: ['mono', 'pastel'], blue: ['ocean', 'cool'], green: ['earth', 'ocean'],
+  pink: ['blush', 'pastel'], red: ['sunset', 'jewel'], violet: ['jewel', 'cool'], orange: ['sunset', 'earth'],
+  cool: ['ocean', 'pastel', 'cool'], warm: ['sunset', 'earth', 'blush'], gold: ['gold'], silver: ['silver'],
+};
+const COLOUR_CHOICES = Object.keys(COLOUR_TAGS);
+const fileNameFor = name => name.trim().toLowerCase().replace(/[^a-z0-9 \-]+/g, '').replace(/\s+/g, ' ').trim();
+const titleCase = s => s.replace(/\S+/g, w => w[0].toUpperCase() + w.slice(1));
+
+const loadImage = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error("That file couldn't be opened as a picture. Use a PNG or JPG.")); im.src = src; });
+const readAsDataUrl = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+
+// Clean up a bead photo: optionally remove a plain background, trim to the bead, scale down, measure.
+function processBeadPhoto(img, { removeBg, strength }) {
+  const maxIn = 1000, k = Math.min(1, maxIn / Math.max(img.naturalWidth, img.naturalHeight));
+  const W = Math.max(1, Math.round(img.naturalWidth * k)), H = Math.max(1, Math.round(img.naturalHeight * k));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(img, 0, 0, W, H);
+  const im = ctx.getImageData(0, 0, W, H), d = im.data;
+  const border = [];
+  for (let x = 0; x < W; x++) border.push(x, (H - 1) * W + x);
+  for (let y = 0; y < H; y++) border.push(y * W, y * W + W - 1);
+  const seeThrough = border.filter(i => d[i * 4 + 3] < 200).length / border.length;
+  const hasAlpha = seeThrough > 0.2;
+  let removed = false;
+  if (removeBg && !hasAlpha) {
+    const med = ch => { const v = border.map(i => d[i * 4 + ch]).sort((a, b) => a - b); return v[v.length >> 1]; };
+    const bg = [med(0), med(1), med(2)], tol = strength;
+    const dist = i => Math.hypot(d[i * 4] - bg[0], d[i * 4 + 1] - bg[1], d[i * 4 + 2] - bg[2]);
+    const isBg = new Uint8Array(W * H), queue = new Int32Array(W * H); let qh = 0, qt = 0;
+    for (const i of border) if (!isBg[i] && dist(i) <= tol) { isBg[i] = 1; queue[qt++] = i; }
+    while (qh < qt) {
+      const i = queue[qh++], x = i % W, y = (i / W) | 0;
+      for (const n of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1])
+        if (n >= 0 && !isBg[n] && dist(n) <= tol) { isBg[n] = 1; queue[qt++] = n; }
+    }
+    for (let i = 0; i < W * H; i++) {
+      if (isBg[i]) { d[i * 4 + 3] = 0; continue; }
+      const x = i % W, y = (i / W) | 0;
+      const edge = (x > 0 && isBg[i - 1]) || (x < W - 1 && isBg[i + 1]) || (y > 0 && isBg[i - W]) || (y < H - 1 && isBg[i + W]);
+      if (edge) d[i * 4 + 3] = Math.round(d[i * 4 + 3] * clamp((dist(i) - tol) / (tol * 0.8), 0.25, 1));   // soften the cut edge
+    }
+    ctx.putImageData(im, 0, 0); removed = qt > 0;
+  }
+  // trim to the visible bead
+  let x0 = W, y0 = H, x1 = -1, y1 = -1, r = 0, g = 0, b = 0, n = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, a = d[i + 3];
+    if (a > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (a > 200) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+  }
+  if (x1 < 0) throw new Error('Nothing is left after removing the background. Lower the strength, or untick “Remove background”.');
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  // where a hanging loop would be: centre of the visible pixels in the top 6 % of rows
+  let sx = 0, cnt = 0; const band = Math.max(3, Math.round(bh * 0.06));
+  for (let y = y0; y < y0 + band; y++) for (let x = x0; x <= x1; x++) if (d[(y * W + x) * 4 + 3] > 20) { sx += x; cnt++; }
+  const ringX = cnt ? Math.round(((sx / cnt - x0) / bw) * 100) / 100 : 0.5;
+  const pad = Math.round(Math.max(bw, bh) * 0.04) + 2;
+  const s = Math.min(1, 360 / Math.max(bw + pad * 2, bh + pad * 2));
+  const oW = Math.round((bw + pad * 2) * s), oH = Math.round((bh + pad * 2) * s);
+  const out = document.createElement('canvas'); out.width = oW; out.height = oH;
+  const octx = out.getContext('2d'); octx.imageSmoothingQuality = 'high';
+  octx.drawImage(c, x0 - pad, y0 - pad, bw + pad * 2, bh + pad * 2, 0, 0, oW, oH);
+  const hex = v => Math.round(v).toString(16).padStart(2, '0');
+  return {
+    dataUrl: out.toDataURL('image/png'), img: [oW, oH],
+    box: [Math.round(pad * s), Math.round(pad * s), Math.max(1, Math.round(bw * s)), Math.max(1, Math.round(bh * s))],
+    color: n ? '#' + hex(r / n) + hex(g / n) + hex(b / n) : '#999999', ringX, hasAlpha, removed,
+  };
+}
+
+/* =========================================================================
    8. SIZING MATH
    ========================================================================= */
 // What the cord length should be. Rings: beads sit outside the finger, so the cord through
@@ -487,6 +686,274 @@ function loadSaved() {
   try { const raw = localStorage.getItem(STORE_KEY); if (!raw) return null; const d = JSON.parse(raw); if (!Array.isArray(d.beads)) return null; d.beads = d.beads.filter(b => MAT[b.mat] && +b.size > 0); return d; } catch (e) { return null; }
 }
 
+/* =========================================================================
+   8b. ADD / EDIT BEAD SCREENS
+   ========================================================================= */
+const Modal = ({ children, onClose, wide }) => (
+  <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={`my-8 w-full ${wide ? 'max-w-[860px]' : 'max-w-[520px]'} rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200`}>{children}</div>
+  </div>
+);
+const Field = ({ label, hint, children }) => (
+  <label className="block">
+    <span className="block text-[11.5px] font-medium text-slate-500">{label}</span>
+    <div className="mt-1">{children}</div>
+    {hint && <span className="mt-1 block text-[11px] leading-snug text-slate-400">{hint}</span>}
+  </label>
+);
+const inputCls = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] outline-none focus:border-violet-400';
+const CHECKER = { backgroundColor: '#fff', backgroundImage: 'linear-gradient(45deg,#eef0f4 25%,transparent 25%),linear-gradient(-45deg,#eef0f4 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eef0f4 75%),linear-gradient(-45deg,transparent 75%,#eef0f4 75%)', backgroundSize: '16px 16px', backgroundPosition: '0 0,0 8px,8px -8px,-8px 0' };
+
+function GitHubConnect({ onDone, onCancel }) {
+  const start = loadGh() || defaultRepo();
+  const [owner, setOwner] = useState(start.owner), [repo, setRepo] = useState(start.repo), [branch, setBranch] = useState(start.branch || 'main');
+  const [token, setToken] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const connect = async () => {
+    const cfg = { owner: owner.trim(), repo: repo.trim(), branch: branch.trim() || 'main', token: token.trim() };
+    if (!cfg.token) { setErr('Paste the access token first.'); return; }
+    setBusy(true); setErr('');
+    try {
+      const info = await gh(cfg, 'GET', '');
+      if (info.permissions && info.permissions.push === false) throw new Error(`This GitHub account can't change ${cfg.owner}/${cfg.repo}.`);
+      await ghGetFile(cfg, CATALOG_PATH);
+      saveGh(cfg); onDone(cfg);
+    } catch (e) { setErr(e.message === 'not found' ? `Couldn't find ${cfg.owner}/${cfg.repo} with this token. Check the names, and that the token was given access to this repository.` : e.message); }
+    setBusy(false);
+  };
+  return (
+    <div className="p-6">
+      <h2 className="text-[17px] font-bold text-slate-800">Connect to GitHub (one time)</h2>
+      <p className="mt-1.5 text-[13px] leading-relaxed text-slate-500">New beads are saved straight into the <b>{owner}/{repo}</b> repository, so they appear on the website for everyone. To allow that, the studio needs an access token. It's like a password that can only edit this one repository.</p>
+      <ol className="mt-3 list-decimal space-y-1 pl-5 text-[12.5px] leading-relaxed text-slate-600">
+        <li>Signed in to GitHub as <b>{owner}</b>, open <a className="font-semibold text-violet-700 underline" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">New fine-grained token</a>.</li>
+        <li>Name it <i>Beadly Studio</i> and pick an expiration date.</li>
+        <li>Under <b>Repository access</b>, choose <b>Only select repositories</b> → <b>{repo}</b>.</li>
+        <li>Under <b>Permissions → Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>.</li>
+        <li>Click <b>Generate token</b>, copy it, and paste it below.</li>
+      </ol>
+      <div className="mt-4 space-y-3">
+        <Field label="Access token" hint="Saved only in this browser on this device. Anyone using this browser could change the repository, so only connect on your own devices."><input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} placeholder="github_pat_…" className={inputCls} /></Field>
+        <details className="text-[12px] text-slate-500"><summary className="cursor-pointer select-none">Repository details</summary>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            <Field label="Owner"><input value={owner} onChange={e => setOwner(e.target.value)} className={inputCls} /></Field>
+            <Field label="Repository"><input value={repo} onChange={e => setRepo(e.target.value)} className={inputCls} /></Field>
+            <Field label="Branch"><input value={branch} onChange={e => setBranch(e.target.value)} className={inputCls} /></Field>
+          </div>
+        </details>
+      </div>
+      {err && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700 ring-1 ring-rose-200">{err}</p>}
+      <div className="mt-5 flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="rounded-lg px-3 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
+        <button type="button" onClick={connect} disabled={busy} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Checking…' : 'Connect'}</button>
+      </div>
+    </div>
+  );
+}
+
+function BeadEditor({ mode, mat, onClose, onSaved }) {
+  const isEdit = mode === 'edit';
+  const [cfg, setCfg] = useState(loadGh);
+  const [connecting, setConnecting] = useState(!loadGh());
+  const [src, setSrc] = useState(null), [srcName, setSrcName] = useState('');
+  const [proc, setProc] = useState(null), [procErr, setProcErr] = useState('');
+  const [removeBg, setRemoveBg] = useState(true), [strength, setStrength] = useState(40);
+  const types = [...new Set([...Object.keys(CATEGORY_FOLDERS).filter(t => t !== 'Round Glass'), ...USER_GROUPS])];
+  const colours = [...new Set([...COLOUR_CHOICES, ...CATALOG.map(m => m.colorGroup).filter(Boolean)])];
+  const [name, setName] = useState(isEdit ? mat.name : '');
+  const [type, setType] = useState(isEdit ? mat.group : 'Gems'), [newType, setNewType] = useState('');
+  const [colour, setColour] = useState(isEdit ? mat.colorGroup : 'pink'), [newColour, setNewColour] = useState('');
+  const [mm, setMm] = useState(isEdit ? String(mat.size) : '');
+  const [attach, setAttach] = useState(isEdit ? (mat.dangle ? 'dangle' : 'bead') : 'bead'), [attachTouched, setAttachTouched] = useState(isEdit);
+  const [busy, setBusy] = useState(''), [err, setErr] = useState('');
+  const dragDepth = useRef(0), [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => { if (!attachTouched) setAttach(type === 'Charms' || type === 'Bails' ? 'dangle' : 'bead'); }, [type]);
+  useEffect(() => { if (!busy) setErr(''); }, [name, type, newType, colour, newColour, mm, attach, src]);
+  useEffect(() => {
+    if (!src) return;
+    let alive = true;
+    loadImage(src).then(img => { if (!alive) return; try { setProc(processBeadPhoto(img, { removeBg, strength })); setProcErr(''); } catch (e) { setProc(null); setProcErr(e.message); } })
+      .catch(e => alive && setProcErr(e.message));
+    return () => { alive = false; };
+  }, [src, removeBg, strength]);
+
+  const pickFile = async file => {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { setProcErr('Choose a picture file (PNG or JPG).'); return; }
+    setSrc(await readAsDataUrl(file)); setSrcName(file.name);
+    if (!name) setName(titleCase(file.name.replace(/\.[^.]+$/, '').replace(/[_\-]+/g, ' ').trim()));
+  };
+
+  const typeLabel_ = type === '__new' ? titleCase(newType.trim()) : type;
+  const colour_ = (colour === '__new' ? newColour : colour).trim().toLowerCase();
+  const fname = fileNameFor(name);
+  const file = isEdit ? mat.file : `${folderFor(typeLabel_ || 'x')}/${colour_}/${fname}.png`;
+  const mmNum = +mm;
+
+  const buildEntry = () => {
+    const dangle = attach === 'dangle';
+    if (isEdit) {
+      const old = mat.entry, box = old.box, longest = Math.max(box[2], box[3]);
+      const isBail = /bail/i.test(old.file);
+      const e = { ...old, name: name.trim(), kind: dangle ? 'dangle' : 'bead', mm: mmNum };
+      if (mmNum !== old.mm) e.mmLocked = true;
+      e.spacer = (mat.group === 'Spacers' || mat.group === 'Bails') && !dangle;
+      if (dangle !== mat.dangle) e.anchor = dangle ? (isBail ? [0.5, 0.3] : [0.5, 0.04]) : [0.5, 0.5];
+      if (dangle) e.alongMm = old.alongMm || (isBail ? Math.round((box[2] / longest) * mmNum * 2) / 2 : 3); else delete e.alongMm;
+      return e;
+    }
+    const box = proc.box, longest = Math.max(box[2], box[3]);
+    const folder = folderFor(typeLabel_), isBail = folder === 'bails' || /bail/.test(fname);
+    const e = {
+      file, name: name.trim(), category: typeLabel_, colorGroup: colour_, kind: dangle ? 'dangle' : 'bead',
+      spacer: (folder === 'spacers' || folder === 'bails') && !dangle, color: proc.color, img: proc.img, box,
+      anchor: dangle ? (isBail ? [0.5, 0.3] : [proc.ringX, 0.04]) : [0.5, 0.5],
+      mm: mmNum, mmLocked: true, tags: COLOUR_TAGS[colour_] || [],
+    };
+    if (dangle) e.alongMm = isBail ? Math.round((box[2] / longest) * mmNum * 2) / 2 : 3;
+    return e;
+  };
+
+  const problems = [];
+  if (!isEdit && !proc) problems.push('choose a photo');
+  if (!name.trim() || !fname) problems.push('give it a name');
+  if (!isEdit && !typeLabel_) problems.push('pick a type');
+  if (!isEdit && !colour_) problems.push('pick a colour');
+  if (!(mmNum >= 1 && mmNum <= 80)) problems.push('enter its size in mm');
+  const ready = problems.length === 0;
+  const previewMat = ready || (isEdit && mmNum > 0) ? (() => { try { return toMat(buildEntry(), isEdit ? mat.url : proc.dataUrl); } catch (e) { return null; } })() : null;
+  const ref = CATALOG.find(m => m.group === 'Gems' && (!isEdit || m.id !== mat.id)) || CATALOG.find(m => !isEdit || m.id !== mat.id);
+
+  const save = async () => {
+    if (!ready || !cfg) return;
+    setErr('');
+    try {
+      const entry = buildEntry();
+      if (isEdit) {
+        setBusy('Saving changes…');
+        await updateCatalog(cfg, file, entry, `Update bead: ${entry.name}`);
+        onSaved({ op: 'put', file, entry, dataUrl: null, added: false });
+      } else {
+        setBusy('Checking the bead list…');
+        const cur = await ghGetFile(cfg, CATALOG_PATH);
+        if (cur && parseCatalogText(textFromB64(cur.content)).beads.some(b => b.file === file))
+          throw new Error(`There's already a bead called “${titleCase(fname)}” in ${typeLabel_} / ${colour_}. Pick another name.`);
+        setBusy('Uploading the photo…');
+        const existing = await ghGetFile(cfg, 'assets/beads/' + file);
+        await ghPutFile(cfg, 'assets/beads/' + file, proc.dataUrl.split(',')[1], `Add bead photo: ${entry.name}`, existing && existing.sha);
+        setBusy('Adding it to the bead list…');
+        await updateCatalog(cfg, file, entry, `Add bead: ${entry.name}`);
+        onSaved({ op: 'put', file, entry, dataUrl: proc.dataUrl, added: true });
+      }
+    } catch (e) { setErr(e.message === 'not found' ? "GitHub couldn't find the repository or file. Check the connection settings." : e.message); setBusy(''); }
+  };
+  const remove = async () => {
+    if (!cfg) return;
+    if (!window.confirm(`Delete “${mat.name}” from the bead list and remove its photo from GitHub?\n\nIt will also be taken out of the current design. (GitHub keeps old versions, so it can be recovered from the repository history.)`)) return;
+    setErr('');
+    try {
+      setBusy('Removing it from the bead list…');
+      await updateCatalog(cfg, file, null, `Remove bead: ${mat.name}`);
+      setBusy('Deleting the photo…');
+      const existing = await ghGetFile(cfg, 'assets/beads/' + file);
+      if (existing) await ghDeleteFile(cfg, 'assets/beads/' + file, `Remove bead photo: ${mat.name}`, existing.sha);
+      onSaved({ op: 'delete', file });
+    } catch (e) { setErr(e.message); setBusy(''); }
+  };
+
+  if (connecting) return <Modal onClose={onClose}><GitHubConnect onDone={c => { setCfg(c); setConnecting(false); }} onCancel={() => (cfg ? setConnecting(false) : onClose())} /></Modal>;
+
+  const sel = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[13px] outline-none focus:border-violet-400';
+  return (
+    <Modal onClose={busy ? () => {} : onClose} wide>
+      <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+        <h2 className="text-[17px] font-bold text-slate-800">{isEdit ? `Edit “${mat.name}”` : 'Add a new bead'}</h2>
+        <button type="button" onClick={onClose} disabled={!!busy} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close"><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+      </div>
+      <div className="grid gap-6 p-6 md:grid-cols-[1fr_1.05fr]">
+        {/* photo */}
+        <div>
+          {isEdit ? (
+            <div className="grid h-[260px] place-items-center rounded-xl ring-1 ring-slate-200" style={CHECKER}><img src={mat.url} alt="" className="max-h-[220px] max-w-[85%] object-contain" /></div>
+          ) : (
+            <label onDragEnter={e => { e.preventDefault(); dragDepth.current++; setDragOver(true); }} onDragLeave={() => { if (--dragDepth.current <= 0) setDragOver(false); }}
+              onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); dragDepth.current = 0; setDragOver(false); pickFile(e.dataTransfer.files[0]); }}
+              className={`grid h-[260px] cursor-pointer place-items-center overflow-hidden rounded-xl border-2 border-dashed transition ${dragOver ? 'border-violet-500 bg-violet-50' : 'border-slate-200 hover:border-violet-300'}`} style={proc ? CHECKER : undefined}>
+              <input type="file" accept="image/*" className="hidden" onChange={e => pickFile(e.target.files[0])} />
+              {proc ? <img src={proc.dataUrl} alt="" className="max-h-[220px] max-w-[85%] object-contain" /> : (
+                <span className="px-6 text-center text-[13px] text-slate-500"><span className="mx-auto mb-2 grid h-10 w-10 place-items-center rounded-full bg-violet-50 text-violet-600"><Icon d={I.plus} className="w-5 h-5" /></span><b className="text-slate-700">Choose a photo</b> or drop it here<br /><span className="text-[11.5px] text-slate-400">One bead, on a plain background or already cut out (PNG)</span></span>
+              )}
+            </label>
+          )}
+          {!isEdit && proc && <p className="mt-1.5 truncate text-[11px] text-slate-400">{srcName} · click the photo to choose a different one</p>}
+          {!isEdit && src && (
+            <div className="mt-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-100">
+              {proc && proc.hasAlpha ? <p className="text-[12px] text-slate-600">This photo already has a see-through background. Nothing to remove.</p> : (<>
+                <label className="flex items-center gap-2 text-[12.5px] font-medium text-slate-700"><input type="checkbox" checked={removeBg} onChange={e => setRemoveBg(e.target.checked)} className="h-4 w-4 accent-violet-600" />Remove plain background</label>
+                {removeBg && <div className="mt-2 flex items-center gap-2 text-[11.5px] text-slate-500"><span>Gentle</span><input type="range" min="10" max="120" value={strength} onChange={e => setStrength(+e.target.value)} className="flex-1 accent-violet-600" /><span>Strong</span></div>}
+                <p className="mt-1.5 text-[11px] leading-snug text-slate-400">{removeBg ? 'Works best on white paper or a plain cloth. If bits of the bead disappear, move the slider toward Gentle. If background is left over, move it toward Strong.' : 'The whole photo will be used, background included.'}</p>
+              </>)}
+            </div>
+          )}
+          {procErr && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700 ring-1 ring-rose-200">{procErr}</p>}
+        </div>
+
+        {/* details */}
+        <div className="space-y-3">
+          <Field label="Name" hint={!isEdit && fname ? `Saved as ${file}` : null}><input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Sky Blue Crystal" className={inputCls} /></Field>
+          {isEdit ? (
+            <p className="text-[12px] text-slate-500">Type <b className="text-slate-700">{mat.group}</b> · colour <b className="text-slate-700">{mat.colorGroup || '—'}</b>. To change these, delete the bead and add it again.</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Type">
+                <select value={type} onChange={e => setType(e.target.value)} className={sel}>{types.map(t => <option key={t} value={t}>{t}</option>)}<option value="__new">New type…</option></select>
+                {type === '__new' && <input value={newType} onChange={e => setNewType(e.target.value)} placeholder="e.g. Wood" className={inputCls + ' mt-2'} />}
+              </Field>
+              <Field label="Colour">
+                <select value={colour} onChange={e => setColour(e.target.value)} className={sel + ' capitalize'}>{colours.map(c => <option key={c} value={c}>{c}</option>)}<option value="__new">New colour…</option></select>
+                {colour === '__new' && <input value={newColour} onChange={e => setNewColour(e.target.value)} placeholder="e.g. brown" className={inputCls + ' mt-2'} />}
+              </Field>
+            </div>
+          )}
+          <Field label="Real size in mm (the longest side)" hint="Measure the bead with a ruler or calipers. For a round bead that's its diameter; for a charm, its full height or width, whichever is longer.">
+            <div className="relative"><input type="number" min="1" max="80" step="0.5" value={mm} onChange={e => setMm(e.target.value)} placeholder="e.g. 8" className={inputCls + ' pr-10'} /><span className="pointer-events-none absolute right-3 top-2 text-[12px] text-slate-400">mm</span></div>
+          </Field>
+          <Field label="How it goes on the cord">
+            <Segmented size="sm" value={attach} onChange={v => { setAttach(v); setAttachTouched(true); }} options={[{ value: 'bead', label: 'Cord goes through it' }, { value: 'dangle', label: 'Hangs from a loop' }]} />
+          </Field>
+          <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-100">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Real-size check</div>
+            {previewMat ? (() => {
+              const px = Math.min(9, 118 / Math.max(previewMat.size, ref ? ref.size : 0, 1));
+              const Tile = ({ m, label, sub }) => (
+                <figure className="flex min-w-0 flex-1 flex-col items-center">
+                  <svg viewBox="-70 -70 140 140" className="h-[130px] w-full"><PhotoBead m={m} size={m.size} scale={px} rot={0} hang={0} centered /></svg>
+                  <figcaption className="w-full truncate text-center text-[11.5px] font-medium text-slate-600">{label}</figcaption>
+                  <span className="text-[11px] text-slate-400">{sub}</span>
+                </figure>
+              );
+              return (
+                <div className="mt-1 flex gap-2">
+                  <Tile m={previewMat} label={name.trim() || 'New bead'} sub={`${fmtMm(previewMat.size)} mm`} />
+                  {ref && <Tile m={ref} label={ref.name} sub={`${fmtMm(ref.size)} mm · for comparison`} />}
+                </div>
+              );
+            })() : <p className="mt-1 text-[12px] text-slate-400">Add a photo and its size to compare it with one of your existing beads.</p>}
+          </div>
+        </div>
+      </div>
+      {err && <p className="mx-6 -mt-2 mb-3 rounded-lg bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700 ring-1 ring-rose-200">{err}</p>}
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-6 py-4">
+        {isEdit && <button type="button" onClick={remove} disabled={!!busy || CATALOG.length <= 1} className="rounded-lg border border-rose-200 px-3 py-2 text-[12.5px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-40">Delete bead</button>}
+        <span className="mr-auto text-[11.5px] text-slate-400">{cfg ? <>Saves to <b className="text-slate-500">{cfg.owner}/{cfg.repo}</b> · <button type="button" className="underline hover:text-violet-700" onClick={() => setConnecting(true)}>change</button> · <button type="button" className="underline hover:text-rose-600" onClick={() => { saveGh(null); setCfg(null); setConnecting(true); }}>disconnect</button></> : null}</span>
+        {!ready && !busy && <span className="text-[11.5px] text-amber-600">To save: {problems.join(', ')}.</span>}
+        <button type="button" onClick={onClose} disabled={!!busy} className="rounded-lg px-3 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40">Cancel</button>
+        <button type="button" onClick={save} disabled={!ready || !!busy} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-700 disabled:opacity-40">{busy || (isEdit ? 'Save changes' : 'Save bead')}</button>
+      </div>
+    </Modal>
+  );
+}
+
 function App() {
   const saved = useMemo(loadSaved, []);
   const [settings, setSettings] = useState(() => ({ ...DEFAULT_SETTINGS, ...(saved?.settings || {}) }));
@@ -508,6 +975,8 @@ function App() {
   const [trashHot, setTrashHot] = useState(false);
   const [dropHint, setDropHint] = useState(null);
   const [toast, setToast] = useState(null);
+  const [editor, setEditor] = useState(null);   // null | { mode: 'add' } | { mode: 'edit', id }
+  const [catVer, setCatVer] = useState(0);
   const [name, setName] = useState(saved?.name || 'My bead design');
 
   const svgRef = useRef(null);
@@ -515,7 +984,29 @@ function App() {
   const dragRef = useRef(null);
   const toastTimer = useRef(null);
 
-  const say = msg => { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 2200); };
+  const say = (msg, ms = 2200) => { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), ms); };
+
+  // after a bead is added, edited or deleted on GitHub
+  const onBeadSaved = ({ op, file, entry, dataUrl, added }) => {
+    const id = beadId(file);
+    const before = MAT[id];
+    if (op === 'delete') {
+      unregisterBead(id);
+      addPending({ op: 'delete', file });
+      hist.commit(prev => prev.filter(b => b.mat !== id));
+      if (lastMat === id) setLastMat(CATALOG[0].id);
+      say(`Deleted “${before ? before.name : 'bead'}”`);
+    } else {
+      const keepUrl = dataUrl || (before && before.url.startsWith('data:') ? before.url : null);
+      registerBead(entry, keepUrl || undefined);
+      addPending({ op: 'put', file, entry, dataUrl: keepUrl });
+      if (before && before.size !== entry.mm) hist.commit(prev => prev.map(b => (b.mat === id && b.size === before.size ? { ...b, size: entry.mm } : b)));
+      if (added) { setLastMat(id); setLeftTab('beads'); setQuery(''); setColorFilter('all'); }
+      say(added ? `Saved “${entry.name}”. It'll be on the website in a minute or two.` : `Saved changes to “${entry.name}”`, 4000);
+    }
+    setCatVer(v => v + 1);
+    setEditor(null);
+  };
 
   // ---- derived data
   const sz = useMemo(() => sizing(beads, settings), [beads, settings]);
@@ -658,6 +1149,7 @@ function App() {
   /* ---------------- keyboard shortcuts ---------------- */
   useEffect(() => {
     const onKey = e => {
+      if (editor) return;   // typing in the add/edit bead window
       const tag = (e.target.tagName || '').toLowerCase();
       if (['input', 'select', 'textarea'].includes(tag)) return;
       const mod = e.metaKey || e.ctrlKey;
@@ -690,7 +1182,7 @@ function App() {
       return { ...g, items: best.arr, length: best.L, target, status, diff };
     });
     return items;
-  }, [seed, palette, settings, sz.claspMm, sz.tol]);
+  }, [seed, palette, settings, sz.claspMm, sz.tol, catVer]);
 
   const applySuggestion = sg => {
     hist.commit(sg.items.map(it => makeBead(it.mat, it.size)));
@@ -806,6 +1298,7 @@ function App() {
 
           {leftTab === 'beads' ? (
             <div className="thin-scroll flex-1 overflow-y-auto p-3">
+              <button type="button" onClick={() => setEditor({ mode: 'add' })} className="mb-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-violet-600 py-2 text-[13px] font-semibold text-white shadow-sm hover:bg-violet-700"><Icon d={I.plus} />Add bead</button>
               <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search beads or shapes…" className="mb-3 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] outline-none focus:border-violet-400 focus:bg-white" />
               <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Bead size</div>
               <div className="mb-3 flex flex-wrap gap-1">
@@ -956,7 +1449,7 @@ function App() {
                   <g key={b.uid} data-x={x.toFixed(2)} data-y={y.toFixed(2)} className={`bead-g ${isDrag ? 'no-anim' : ''}`}
                     style={{ transform: `translate(${x}px, ${y}px) scale(${isDrag ? 1.12 : 1})`, cursor: isDrag ? 'grabbing' : 'grab', opacity: isDrag && trashHot ? .45 : 1 }}
                     onPointerDown={e => onBeadDown(e, b.uid)}>
-                    <Bead matId={b.mat} size={b.size} scale={layout.scale} rot={rot} hang={snap && layout.kind === 'linear' ? 0 : 180} selected={selected === b.uid} lifted={isDrag} />
+                    <Bead matId={b.mat} rev={catVer} size={b.size} scale={layout.scale} rot={rot} hang={snap && layout.kind === 'linear' ? 0 : 180} selected={selected === b.uid} lifted={isDrag} />
                   </g>
                 );
               })}
@@ -990,6 +1483,7 @@ function App() {
             <span className="text-slate-400">{snap ? 'Drag a bead along the strand to reorder' : 'Drag beads anywhere'} · Del removes · Alt+←/→ reorders · Ctrl+Z undo</span>
           </div>
 
+          {editor && <BeadEditor key={editor.mode + (editor.id || '')} mode={editor.mode} mat={editor.id ? MAT[editor.id] : null} onClose={() => setEditor(null)} onSaved={onBeadSaved} />}
           {toast && <div className="toast pointer-events-none absolute bottom-12 left-1/2 rounded-full bg-slate-900/90 px-4 py-2 text-[12.5px] font-medium text-white shadow-lg" style={{ transform: 'translateX(-50%)' }}>{toast}</div>}
         </main>
 
@@ -1022,6 +1516,9 @@ function App() {
                   <button type="button" onClick={duplicate} title="Duplicate (Ctrl+D)" className="flex items-center justify-center rounded-lg border border-slate-200 py-1.5 text-slate-600 hover:border-violet-300 hover:text-violet-700"><Icon d={I.copy} /></button>
                   <button type="button" onClick={() => removeBead(selBead.uid)} title="Delete (Del)" className="flex items-center justify-center rounded-lg border border-rose-200 py-1.5 text-rose-500 hover:bg-rose-50"><Icon d={I.trash} /></button>
                 </div>
+                <button type="button" onClick={() => setEditor({ mode: 'edit', id: selBead.mat })} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 py-1.5 text-[12px] font-medium text-slate-600 hover:border-violet-300 hover:text-violet-700">
+                  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>Edit this bead's details
+                </button>
               </div>
             ) : (
               <p className="text-[12px] leading-snug text-slate-500">Click a bead on the canvas to resize, swap, reorder or delete it. Fit suggestions below use <b className="text-slate-700">{MAT[active.mat].name} {fmtMm(active.size)}mm</b> {active.from === 'design' ? '(the most-used bead in your design)' : 'from the bead panel'}.</p>
