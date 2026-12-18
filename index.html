@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Beadly Studio · Bead Jewelry Designer</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js"></script>
+<style>
+  html, body, #root { height: 100%; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .bead-g { transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+  .bead-g.no-anim { transition: none; }
+  .canvas-bg {
+    background-color: #eef0f5;
+    background-image: radial-gradient(#d5d9e3 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .thin-scroll::-webkit-scrollbar { width: 8px; }
+  .thin-scroll::-webkit-scrollbar-thumb { background: #d4d4dc; border-radius: 8px; }
+  @keyframes pulse-ring { 0% { r: 6; opacity: .9 } 100% { r: 16; opacity: 0 } }
+  .pulse-ring { animation: pulse-ring 1s ease-out infinite; }
+  @keyframes toast-in { from { transform: translate(-50%, 10px); opacity: 0 } to { transform: translate(-50%, 0); opacity: 1 } }
+  .toast { animation: toast-in .2s ease-out; }
+</style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased">
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useMemo, useRef, useEffect, useCallback } = React;
+
+/* =========================================================================
+   1. CATALOG, SHAPES & CONSTANTS
+   ========================================================================= */
+
+// along  = strung length along the cord, as a multiple of the nominal size (mm)
+// across = width perpendicular to the cord, as a multiple of the nominal size
+const SHAPES = {
+  round:    { label: 'Round',       along: 1.0, across: 1.0 },
+  faceted:  { label: 'Faceted',     along: 1.0, across: 1.0 },
+  cube:     { label: 'Cube',        along: 1.0, across: 1.0 },
+  rondelle: { label: 'Rondelle',    along: 0.6, across: 1.0 },
+  heishi:   { label: 'Heishi disc', along: 0.3, across: 1.0 },
+  rice:     { label: 'Rice / oval', along: 1.5, across: 1.0 },
+};
+
+const CATALOG = [
+  // Gemstones
+  { id: 'rose',      name: 'Rose Quartz',     color: '#f4b3c2', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['blush', 'pastel'] },
+  { id: 'amethyst',  name: 'Amethyst',        color: '#9466c4', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['jewel'] },
+  { id: 'lapis',     name: 'Lapis Lazuli',    color: '#28479a', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['ocean', 'jewel'], texture: 'fleck' },
+  { id: 'turq',      name: 'Turquoise',       color: '#3db5ad', finish: 'matte',    shape: 'round',    size: 6,  group: 'Gemstones', tags: ['ocean'], texture: 'vein' },
+  { id: 'mint',      name: 'Amazonite',       color: '#93d3bd', finish: 'matte',    shape: 'round',    size: 8,  group: 'Gemstones', tags: ['ocean', 'pastel'] },
+  { id: 'jade',      name: 'Jade',            color: '#4f9e6c', finish: 'glossy',   shape: 'round',    size: 10, group: 'Gemstones', tags: ['earth'] },
+  { id: 'carnelian', name: 'Carnelian',       color: '#df6236', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['sunset', 'earth'] },
+  { id: 'tiger',     name: "Tiger's Eye",     color: '#a5652a', finish: 'glossy',   shape: 'round',    size: 10, group: 'Gemstones', tags: ['earth'], texture: 'band' },
+  { id: 'peach',     name: 'Peach Moonstone', color: '#f5c4a2', finish: 'glossy',   shape: 'round',    size: 6,  group: 'Gemstones', tags: ['blush', 'sunset', 'pastel'] },
+  { id: 'onyx',      name: 'Black Onyx',      color: '#1e1e24', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['mono'] },
+  { id: 'lava',      name: 'Lava Stone',      color: '#4a4a50', finish: 'matte',    shape: 'round',    size: 10, group: 'Gemstones', tags: ['mono', 'earth'], texture: 'speckle' },
+  { id: 'howlite',   name: 'White Howlite',   color: '#ebe8e1', finish: 'matte',    shape: 'round',    size: 8,  group: 'Gemstones', tags: ['mono', 'pastel'], texture: 'vein' },
+  { id: 'coral',     name: 'Red Coral',       color: '#d6404d', finish: 'matte',    shape: 'rice',     size: 6,  group: 'Gemstones', tags: ['sunset'] },
+  // Crystal & glass
+  { id: 'aqua',      name: 'Aquamarine',      color: '#9bd5e6', finish: 'crystal',  shape: 'faceted',  size: 6,  group: 'Crystal & Glass', tags: ['ocean', 'pastel'] },
+  { id: 'citrine',   name: 'Citrine',         color: '#f0bd45', finish: 'crystal',  shape: 'faceted',  size: 8,  group: 'Crystal & Glass', tags: ['sunset'] },
+  { id: 'smoky',     name: 'Smoky Quartz',    color: '#7a6152', finish: 'crystal',  shape: 'faceted',  size: 10, group: 'Crystal & Glass', tags: ['earth', 'mono'] },
+  { id: 'moon',      name: 'Moonstone',       color: '#dbe3ef', finish: 'crystal',  shape: 'round',    size: 6,  group: 'Crystal & Glass', tags: ['blush', 'pastel'] },
+  { id: 'sapphire',  name: 'Sapphire Glass',  color: '#2b5ed1', finish: 'crystal',  shape: 'faceted',  size: 4,  group: 'Crystal & Glass', tags: ['ocean', 'jewel'] },
+  { id: 'ruby',      name: 'Ruby Glass',      color: '#b0123a', finish: 'crystal',  shape: 'faceted',  size: 6,  group: 'Crystal & Glass', tags: ['jewel', 'sunset'] },
+  // Pearls
+  { id: 'pearl',     name: 'Freshwater Pearl',color: '#f6eee4', finish: 'pearl',    shape: 'rice',     size: 6,  group: 'Pearls', tags: ['blush', 'pastel'] },
+  { id: 'pearl-r',   name: 'Round Pearl',     color: '#f2ebe6', finish: 'pearl',    shape: 'round',    size: 4,  group: 'Pearls', tags: ['blush', 'mono'] },
+  // Metal & spacers
+  { id: 'hematite',  name: 'Hematite Cube',   color: '#5a5e66', finish: 'metallic', shape: 'cube',     size: 4,  group: 'Metal & Spacers', tags: ['mono'] },
+  { id: 'gold-r',    name: 'Gold Rondelle',   color: '#d2a43a', finish: 'metallic', shape: 'rondelle', size: 6,  group: 'Metal & Spacers', tags: [], spacer: true },
+  { id: 'gold-h',    name: 'Gold Heishi',     color: '#d6ab43', finish: 'metallic', shape: 'heishi',   size: 6,  group: 'Metal & Spacers', tags: [], spacer: true },
+  { id: 'silver-h',  name: 'Silver Heishi',   color: '#c2c6ce', finish: 'metallic', shape: 'heishi',   size: 6,  group: 'Metal & Spacers', tags: [], spacer: true },
+  { id: 'silver-c',  name: 'Silver Cube',     color: '#c8cbd2', finish: 'metallic', shape: 'cube',     size: 4,  group: 'Metal & Spacers', tags: [], spacer: true },
+];
+const MAT = Object.fromEntries(CATALOG.map(m => [m.id, m]));
+const GROUPS = ['Gemstones', 'Crystal & Glass', 'Pearls', 'Metal & Spacers'];
+const SIZES = [4, 6, 8, 10, 12];
+
+const PALETTES = [
+  { id: 'auto',   label: 'Surprise' },
+  { id: 'blush',  label: 'Blush' },
+  { id: 'ocean',  label: 'Ocean' },
+  { id: 'sunset', label: 'Sunset' },
+  { id: 'earth',  label: 'Earth' },
+  { id: 'mono',   label: 'Mono' },
+  { id: 'pastel', label: 'Pastel' },
+  { id: 'jewel',  label: 'Jewel' },
+];
+
+const EASES = {
+  exact:   { label: 'Exact (no ease)', cm: 0 },
+  snug:    { label: 'Snug  +1.0 cm',   cm: 1.0 },
+  comfort: { label: 'Comfort +1.5 cm', cm: 1.5 },
+  loose:   { label: 'Loose +2.0 cm',   cm: 2.0 },
+  auto:    { label: 'Auto (by bead size)', cm: null },
+};
+const CLOSURES = {
+  stretch:  { label: 'Stretch cord (knot)', mm: 0 },
+  magnetic: { label: 'Magnetic clasp',      mm: 12 },
+  lobster:  { label: 'Lobster clasp + rings', mm: 15 },
+  toggle:   { label: 'Toggle clasp',        mm: 22 },
+  custom:   { label: 'Custom allowance',    mm: null },
+};
+const WRIST_PRESETS = [{ cm: 14, l: 'XS' }, { cm: 15, l: 'S' }, { cm: 16, l: 'M' }, { cm: 17, l: 'L' }, { cm: 18, l: 'XL' }, { cm: 19, l: 'XXL' }];
+const NECK_PRESETS  = [{ cm: 35, l: 'Collar' }, { cm: 40, l: 'Choker' }, { cm: 45, l: 'Princess' }, { cm: 55, l: 'Matinee' }, { cm: 75, l: 'Opera' }, { cm: 100, l: 'Rope' }];
+
+// Canvas viewBox
+const VB_W = 960, VB_H = 640, CX = 480, CY = 320;
+const GRID_MM = 5;
+
+/* =========================================================================
+   2. UTILITIES
+   ========================================================================= */
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function hexToRgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function rgbToHex(a) { return '#' + a.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join(''); }
+function mix(a, b, t) { const A = hexToRgb(a), B = hexToRgb(b); return rgbToHex(A.map((v, i) => v + (B[i] - v) * t)); }
+const lighten = (c, t) => mix(c, '#ffffff', t);
+const darken  = (c, t) => mix(c, '#000000', t);
+function luminance(c) { const [r, g, b] = hexToRgb(c); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; }
+function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function shuffle(rng, arr) { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+let _uid = 1;
+const newUid = () => 'b' + Date.now().toString(36) + (_uid++).toString(36);
+const fmtCm = mm => (mm / 10).toFixed(1) + ' cm';
+const fmtIn = mm => (mm / 25.4).toFixed(2) + '″';
+const fmtMm = mm => (Math.round(mm * 10) / 10).toString();
+
+const beadLen    = b => b.size * SHAPES[MAT[b.mat].shape].along;   // strung length (mm)
+const beadAcross = b => b.size * SHAPES[MAT[b.mat].shape].across;  // thickness off the cord (mm)
+const makeBead = (mat, size, extra = {}) => ({ uid: newUid(), mat, size, fx: null, fy: null, rot: 0, ...extra });
+
+/* =========================================================================
+   3. LAYOUT ENGINE  (snap-to-strand: circular & linear)
+   ========================================================================= */
+function computeLayout(beads, { view, claspMm, targetMm }) {
+  const lens = beads.map(beadLen);
+  const total = lens.reduce((a, b) => a + b, 0);
+  const C = Math.max(total + claspMm, 1);               // finished cord length through bead centres
+
+  if (view !== 'linear') {
+    // Circle: circumference = finished length. Scale fits max(finished, target) in the artboard.
+    const ref = Math.max(C, targetMm, 60);
+    const scale = clamp(232 / (ref / (2 * Math.PI)), 0.6, 9);   // px per mm
+    const rPx = (C / (2 * Math.PI)) * scale;
+    let s = claspMm / 2;                                // clasp gap is centred at 12 o'clock
+    const pos = beads.map((b, i) => {
+      const sc = s + lens[i] / 2; s += lens[i];
+      const th = -Math.PI / 2 + (2 * Math.PI * sc) / C;
+      return { uid: b.uid, s: sc, len: lens[i], x: CX + rPx * Math.cos(th), y: CY + rPx * Math.sin(th), rot: (th * 180) / Math.PI + 90 };
+    });
+    return { kind: 'circular', scale, rPx, targetRPx: (targetMm / (2 * Math.PI)) * scale, C, total, start: claspMm / 2, pos };
+  }
+
+  // Linear: a straight strand, wrapped into rows for long necklaces
+  const maxLen = Math.max(C, targetMm, 40) * 1.04;
+  const rows = Math.max(1, Math.ceil(maxLen / 320));
+  const rowLen = maxLen / rows;
+  const x0 = 80;
+  const scale = clamp((VB_W - 160) / rowLen, 0.6, 9);
+  const gap = rows === 1 ? 0 : Math.min(150, (VB_H - 200) / (rows - 1));
+  const y0 = CY - (gap * (rows - 1)) / 2 - 10;
+  const place = s => { const row = clamp(Math.floor(s / rowLen), 0, rows - 1); return { x: x0 + (s - row * rowLen) * scale, y: y0 + row * gap, row }; };
+  let s = 0;
+  const pos = beads.map((b, i) => {
+    const sc = s + lens[i] / 2; s += lens[i];
+    const p = place(sc);
+    return { uid: b.uid, s: sc, len: lens[i], x: p.x, y: p.y, rot: 0 };
+  });
+  return { kind: 'linear', scale, rows, rowLen, x0, y0, gap, place, C, total, start: 0, pos };
+}
+
+// Arc-length position (mm along the strand) that a canvas point projects onto
+function sFromPoint(lo, x, y) {
+  if (lo.kind === 'circular') {
+    let a = Math.atan2(y - CY, x - CX) + Math.PI / 2;
+    a = ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    return (a / (2 * Math.PI)) * lo.C;
+  }
+  const row = lo.rows === 1 ? 0 : clamp(Math.round((y - lo.y0) / lo.gap), 0, lo.rows - 1);
+  return row * lo.rowLen + (x - lo.x0) / lo.scale;
+}
+const insertionIndex = (lo, x, y) => { const s = sFromPoint(lo, x, y); return lo.pos.filter(p => p.s < s).length; };
+function gapPoint(lo, index) {
+  const s = index === 0 ? lo.start : lo.pos[index - 1].s + lo.pos[index - 1].len / 2;
+  if (lo.kind === 'circular') { const th = -Math.PI / 2 + (2 * Math.PI * s) / lo.C; return { x: CX + lo.rPx * Math.cos(th), y: CY + lo.rPx * Math.sin(th) }; }
+  return lo.place(s);
+}
+
+/* =========================================================================
+   4. SMART SUGGESTIONS
+   ========================================================================= */
+function getPool(palette, rng) {
+  const stones = CATALOG.filter(m => !m.spacer);
+  let pool = palette === 'auto' ? shuffle(rng, stones).slice(0, 5) : stones.filter(m => m.tags.includes(palette));
+  if (pool.length < 3) pool = [...pool, ...shuffle(rng, stones.filter(m => !pool.includes(m))).slice(0, 3 - pool.length)];
+  return shuffle(rng, pool);
+}
+const spacerFor = p => (['ocean', 'mono', 'pastel', 'jewel'].includes(p) ? 'silver-h' : 'gold-h');
+const pickAt = (arr, i) => arr[i % arr.length];
+
+const GENERATORS = [
+  { id: 'sym', name: 'Symmetrical', desc: 'Mirror-image halves around a larger focal bead opposite the clasp.',
+    build: ({ pool, spacer, size }) => {
+      const A = pickAt(pool, 0), B = pickAt(pool, 1), C = pickAt(pool, 2);
+      const motif = [{ mat: A.id, size }, { mat: B.id, size }, { mat: A.id, size }, { mat: spacer, size: 6 }, { mat: C.id, size }];
+      const focal = { mat: C.id, size: Math.min(12, size + 2) };
+      return n => {
+        const k = Math.floor(n / 2), out = [];
+        for (let i = 0; i < k; i++) out.push(motif[i % motif.length]);     // built outward from centre
+        const half = [...out].reverse();                                    // clasp → centre
+        return n % 2 ? [...half, focal, ...out] : [...half, ...out];
+      };
+    } },
+  { id: 'alt', name: 'Alternating', desc: 'A · spacer · B · spacer, repeating evenly all the way round.',
+    build: ({ pool, spacer, size }) => {
+      const A = pickAt(pool, 0), B = pickAt(pool, 1);
+      const motif = [{ mat: A.id, size }, { mat: spacer, size: 6 }, { mat: B.id, size }, { mat: spacer, size: 6 }];
+      return n => Array.from({ length: n }, (_, i) => motif[i % motif.length]);
+    } },
+  { id: 'ombre', name: 'Gradient / Ombré', desc: 'Light at the clasp deepening to the darkest tone at the centre.',
+    build: ({ pool, size }) => {
+      const tones = [...pool].slice(0, 5).sort((a, b) => luminance(b.color) - luminance(a.color));
+      return n => Array.from({ length: n }, (_, i) => {
+        const tri = 1 - Math.abs(2 * ((i + 0.5) / n) - 1);
+        return { mat: tones[Math.min(tones.length - 1, Math.floor(tri * tones.length))].id, size };
+      });
+    } },
+  { id: 'focal', name: 'Centerpiece Focal', desc: 'Uniform base strand framing one oversized statement bead.',
+    build: ({ pool, spacer, size }) => {
+      const A = pickAt(pool, 0), B = pickAt(pool, 1), F = pickAt(pool, 2);
+      const acc = Math.max(4, size - 2), big = Math.min(12, size + 4);
+      const group = [{ mat: B.id, size: acc }, { mat: spacer, size: 6 }, { mat: F.id, size: big }, { mat: spacer, size: 6 }, { mat: B.id, size: acc }];
+      return n => {
+        if (n < 7) return Array.from({ length: n }, () => ({ mat: A.id, size }));
+        const left = Math.floor((n - 5) / 2), right = n - 5 - left;
+        return [...Array(left).fill({ mat: A.id, size }), ...group, ...Array(right).fill({ mat: A.id, size })];
+      };
+    } },
+  { id: 'grad', name: 'Graduated', desc: 'Bead sizes taper from small at the clasp to large at the centre.',
+    build: ({ pool, size }) => {
+      const A = pickAt(pool, 0), B = pickAt(pool, 1);
+      const lo = Math.max(4, size - 4), hi = Math.min(12, size + 4);
+      return n => Array.from({ length: n }, (_, i) => {
+        const tri = 1 - Math.abs(2 * ((i + 0.5) / n) - 1);
+        const j = Math.min(i, n - 1 - i);
+        return { mat: (j % 3 === 2 ? B : A).id, size: lo + Math.round((tri * (hi - lo)) / 2) * 2 };
+      });
+    } },
+  { id: 'boho', name: 'Boho Mix', desc: 'Organic, random-feeling mix with occasional metal accents.',
+    build: ({ pool, spacer, size, rng }) => {
+      const list = Array.from({ length: 700 }, () => {
+        if (rng() < 0.14) return { mat: spacer, size: 6 };
+        const m = pool[Math.floor(rng() * pool.length)];
+        const sz = clamp(size + (rng() < 0.3 ? -2 : 0), 4, 12);
+        return { mat: m.id, size: sz };
+      });
+      return n => list.slice(0, n);
+    } },
+];
+
+// Choose the bead count whose total strung length is closest to the required length
+function fitSequence(seq, requiredMm) {
+  let best = null;
+  for (let n = 1; n <= 650; n++) {
+    const arr = seq(n);
+    const L = arr.reduce((a, it) => a + it.size * SHAPES[MAT[it.mat].shape].along, 0);
+    const d = Math.abs(L - requiredMm);
+    if (!best || d < best.d) best = { arr, L, d };
+    if (L > requiredMm + 24) break;
+  }
+  return best;
+}
+
+/* =========================================================================
+   5. SVG BEAD RENDERING (realistic shading)
+   ========================================================================= */
+function gradStops(m) {
+  const c = m.color;
+  switch (m.finish) {
+    case 'metallic': return [[0, lighten(c, .85), 1], [.25, lighten(c, .35), 1], [.55, c, 1], [.82, darken(c, .42), 1], [.93, lighten(c, .12), 1], [1, darken(c, .55), 1]];
+    case 'pearl':    return [[0, '#ffffff', 1], [.3, lighten(c, .25), 1], [.62, c, 1], [.84, mix(c, '#cfa9bd', .55), 1], [1, darken(c, .45), 1]];
+    case 'crystal':  return [[0, lighten(c, .78), .97], [.45, lighten(c, .12), .8], [.8, c, .86], [1, darken(c, .45), .96]];
+    case 'matte':    return [[0, lighten(c, .22), 1], [.55, c, 1], [1, darken(c, .4), 1]];
+    default:         return [[0, lighten(c, .55), 1], [.3, lighten(c, .14), 1], [.7, c, 1], [1, darken(c, .5), 1]];
+  }
+}
+function BeadDefs() {
+  return (
+    <svg id="bead-defs" width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+      <defs>
+        <radialGradient id="spec" cx=".5" cy=".5" r=".5">
+          <stop offset="0" stopColor="#fff" stopOpacity="1" />
+          <stop offset=".55" stopColor="#fff" stopOpacity=".55" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="beadShadow" cx=".5" cy=".5" r=".5">
+          <stop offset="0" stopColor="#1e1b2e" stopOpacity=".38" />
+          <stop offset=".6" stopColor="#1e1b2e" stopOpacity=".18" />
+          <stop offset="1" stopColor="#1e1b2e" stopOpacity="0" />
+        </radialGradient>
+        {CATALOG.map(m => {
+          const st = gradStops(m);
+          return (
+            <React.Fragment key={m.id}>
+              <radialGradient id={`g-${m.id}`} cx=".5" cy=".5" r=".55" fx=".34" fy=".3">
+                {st.map(([o, col, op], i) => <stop key={i} offset={o} stopColor={col} stopOpacity={op} />)}
+              </radialGradient>
+              <radialGradient id={`gc-${m.id}`} cx=".5" cy=".5" r=".58" fx=".42" fy=".38">
+                {st.map(([o, col, op], i) => <stop key={i} offset={o} stopColor={col} stopOpacity={op} />)}
+              </radialGradient>
+              <linearGradient id={`gl-${m.id}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor={lighten(m.color, .7)} />
+                <stop offset=".35" stopColor={m.color} />
+                <stop offset=".75" stopColor={darken(m.color, .35)} />
+                <stop offset="1" stopColor={lighten(m.color, .1)} />
+              </linearGradient>
+            </React.Fragment>
+          );
+        })}
+      </defs>
+    </svg>
+  );
+}
+
+// Facet triangles of a unit circle (brilliant-ish cut seen from the side)
+const FACETS = (() => {
+  const n = 8, out = [];
+  const P = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * 2 * Math.PI - Math.PI / 8, a1 = ((i + 1) / n) * 2 * Math.PI - Math.PI / 8;
+    const I0 = P(.5, a0), I1 = P(.5, a1), O0 = P(.99, (a0 + a1) / 2), O1 = P(.99, a1 + Math.PI / n);
+    out.push({ pts: [I0, I1, O0], k: i % 2 });
+    out.push({ pts: [I1, O0, O1], k: (i + 1) % 2 });
+  }
+  const table = Array.from({ length: n }, (_, i) => P(.5, (i / n) * 2 * Math.PI - Math.PI / 8));
+  return { tris: out, table };
+})();
+const ptsToPath = (pts, k) => 'M' + pts.map(([x, y]) => `${(x * k).toFixed(2)},${(y * k).toFixed(2)}`).join('L') + 'Z';
+
+const Bead = React.memo(function Bead({ matId, size, scale, rot = 0, seedKey = '', selected = false, lifted = false }) {
+  const m = MAT[matId]; if (!m) return null;
+  const sh = SHAPES[m.shape];
+  const d = size * scale, w = d * sh.along, h = d * sh.across;
+  const mn = Math.min(w, h) / 2, R = Math.max(w, h) / 2;
+  const isRound = m.shape === 'round' || m.shape === 'faceted';
+  const r = isRound ? 0 : rot;
+  const specOp = { glossy: .85, crystal: .95, metallic: .9, pearl: .7, matte: .25 }[m.finish];
+
+  let body;
+  if (isRound) body = <circle r={d / 2} fill={`url(#g-${m.id})`} />;
+  else if (m.shape === 'cube') body = <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={Math.min(w, h) * .2} fill={`url(#gc-${m.id})`} />;
+  else if (m.shape === 'heishi') body = <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={w * .45} fill={`url(#gl-${m.id})`} />;
+  else body = <ellipse rx={w / 2} ry={h / 2} fill={`url(#gc-${m.id})`} />;
+
+  // Stone textures (deterministic per bead)
+  let texture = null;
+  if (isRound && m.texture && d > 9) {
+    const rng = mulberry32(hashStr(seedKey + m.id));
+    const rr = d / 2;
+    const rp = () => { const a = rng() * 2 * Math.PI, q = Math.sqrt(rng()) * .68 * rr; return [q * Math.cos(a), q * Math.sin(a)]; };
+    if (m.texture === 'fleck') texture = Array.from({ length: 6 }, (_, i) => { const [x, y] = rp(); return <circle key={i} cx={x} cy={y} r={rr * (.04 + rng() * .04)} fill="#f0cf6a" opacity=".9" />; });
+    if (m.texture === 'speckle') texture = Array.from({ length: 12 }, (_, i) => { const [x, y] = rp(); return <circle key={i} cx={x} cy={y} r={rr * (.05 + rng() * .07)} fill={i % 3 ? '#262629' : '#6d6d73'} opacity=".7" />; });
+    if (m.texture === 'vein') texture = Array.from({ length: 2 }, (_, i) => { const [x1, y1] = rp(), [x2, y2] = rp(), [qx, qy] = rp(); return <path key={i} d={`M${x1},${y1} Q${qx},${qy} ${x2},${y2}`} stroke={darken(m.color, .5)} strokeOpacity=".45" strokeWidth={Math.max(.6, rr * .05)} fill="none" strokeLinecap="round" />; });
+    if (m.texture === 'band') { const a = rng() * 180; texture = <g transform={`rotate(${a})`}><ellipse rx={rr * .82} ry={rr * .2} fill={lighten(m.color, .5)} opacity=".35" /><ellipse cy={rr * .38} rx={rr * .7} ry={rr * .1} fill={darken(m.color, .35)} opacity=".35" /></g>; }
+  }
+
+  return (
+    <g>
+      <g transform={`translate(${d * (lifted ? .14 : .07)},${d * (lifted ? .2 : .11)}) rotate(${r})`}>
+        <ellipse rx={(w / 2) * 1.12} ry={(h / 2) * 1.12} fill="url(#beadShadow)" />
+      </g>
+      <g transform={`rotate(${r})`}>
+        {body}
+        {m.shape === 'faceted' && (
+          <g>
+            {FACETS.tris.map((t, i) => <path key={i} d={ptsToPath(t.pts, d / 2)} fill={t.k ? '#fff' : '#000'} fillOpacity={t.k ? .16 : .1} stroke="#fff" strokeOpacity=".22" strokeWidth=".5" />)}
+            <path d={ptsToPath(FACETS.table, d / 2)} fill="#fff" fillOpacity=".12" stroke="#fff" strokeOpacity=".3" strokeWidth=".5" />
+          </g>
+        )}
+        {texture}
+        {m.shape === 'rondelle' && <ellipse rx={w * .18} ry={h * .42} fill="none" stroke={lighten(m.color, .6)} strokeOpacity=".45" strokeWidth={Math.max(.5, w * .05)} />}
+      </g>
+      {/* light source is fixed top-left, so highlights are not rotated */}
+      <ellipse cx={-mn * .33} cy={-mn * .38} rx={mn * .42} ry={mn * .26} transform={`rotate(-32 ${-mn * .33} ${-mn * .38})`} fill="url(#spec)" opacity={specOp} />
+      <ellipse cx={mn * .32} cy={mn * .44} rx={mn * .3} ry={mn * .1} transform={`rotate(-32 ${mn * .32} ${mn * .44})`} fill="#fff" opacity={m.finish === 'crystal' ? .35 : m.finish === 'matte' ? .05 : .13} />
+      <circle r={Math.max(R, 9)} fill="transparent" />
+      {selected && <circle r={R + 4} fill="none" stroke="#7c3aed" strokeWidth="2" strokeDasharray="4 3" />}
+    </g>
+  );
+});
+
+function BeadThumb({ matId, size, px = 3.2, box = 44 }) {
+  return (
+    <svg width={box} height={box} viewBox={`${-box / 2} ${-box / 2} ${box} ${box}`}>
+      <Bead matId={matId} size={size} scale={px} seedKey="thumb" />
+    </svg>
+  );
+}
+
+const MiniPreview = React.memo(function MiniPreview({ items, targetMm, claspMm }) {
+  const beads = items.map((it, i) => ({ uid: 'p' + i, mat: it.mat, size: it.size }));
+  const lo = computeLayout(beads, { view: 'circular', claspMm, targetMm });
+  const pad = 285;
+  return (
+    <svg viewBox={`${CX - pad} ${CY - pad} ${pad * 2} ${pad * 2}`} className="w-full h-full">
+      <circle cx={CX} cy={CY} r={lo.targetRPx} fill="none" stroke="#c4b5fd" strokeWidth="4" strokeDasharray="10 10" />
+      <circle cx={CX} cy={CY} r={lo.rPx} fill="none" stroke="#cdbb9c" strokeWidth="4" />
+      {lo.pos.map((p, i) => {
+        const m = MAT[beads[i].mat], sh = SHAPES[m.shape], d = beads[i].size * lo.scale;
+        return (m.shape === 'round' || m.shape === 'faceted')
+          ? <circle key={i} cx={p.x} cy={p.y} r={d / 2} fill={`url(#g-${m.id})`} />
+          : <ellipse key={i} rx={(d * sh.along) / 2} ry={(d * sh.across) / 2} transform={`translate(${p.x},${p.y}) rotate(${p.rot})`} fill={m.shape === 'heishi' ? `url(#gl-${m.id})` : `url(#gc-${m.id})`} />;
+      })}
+    </svg>
+  );
+});
+
+/* =========================================================================
+   6. SMALL UI PRIMITIVES
+   ========================================================================= */
+const Icon = ({ d, className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
+);
+const I = {
+  undo:  <><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></>,
+  redo:  <><path d="m15 14 5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h3" /></>,
+  trash: <><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /></>,
+  spark: <><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8z" /><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></>,
+  down:  <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></>,
+  left:  <path d="m15 18-6-6 6-6" />,
+  right: <path d="m9 18 6-6-6-6" />,
+  copy:  <><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></>,
+  shuffle: <><path d="M16 3h5v5" /><path d="M4 20 21 3" /><path d="M21 16v5h-5" /><path d="m15 15 6 6" /><path d="M4 4l5 5" /></>,
+  plus:  <><path d="M12 5v14" /><path d="M5 12h14" /></>,
+  minus: <path d="M5 12h14" />,
+  ring:  <circle cx="12" cy="12" r="8" />,
+  line:  <><path d="M3 12h18" /><circle cx="7" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="17" cy="12" r="2" /></>,
+  beads: <><circle cx="7" cy="8" r="3" /><circle cx="17" cy="8" r="3" /><circle cx="12" cy="16" r="3" /></>,
+  layout:<><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
+};
+
+function Toggle({ checked, onChange, label, sub }) {
+  return (
+    <button type="button" onClick={() => onChange(!checked)} className="flex items-center gap-2 group" role="switch" aria-checked={checked}>
+      <span className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? 'bg-violet-600' : 'bg-slate-300'}`}>
+        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
+      </span>
+      <span className="text-left leading-tight">
+        <span className="block text-[13px] font-medium text-slate-700">{label}</span>
+        {sub && <span className="block text-[10.5px] text-slate-400">{sub}</span>}
+      </span>
+    </button>
+  );
+}
+function Segmented({ options, value, onChange, disabled, size = 'md' }) {
+  return (
+    <div className={`inline-flex rounded-lg bg-slate-100 p-0.5 ${disabled ? 'opacity-40 pointer-events-none' : ''}`}>
+      {options.map(o => (
+        <button key={String(o.value)} type="button" onClick={() => onChange(o.value)} title={o.title || ''}
+          className={`flex items-center gap-1.5 rounded-md ${size === 'sm' ? 'px-2 py-1 text-[11.5px]' : 'px-2.5 py-1.5 text-[12.5px]'} font-medium transition ${value === o.value ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+          {o.icon && <Icon d={o.icon} className="w-3.5 h-3.5" />}{o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+const ToolBtn = ({ onClick, disabled, title, children, active }) => (
+  <button type="button" onClick={onClick} disabled={disabled} title={title}
+    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition disabled:opacity-35 disabled:cursor-not-allowed ${active ? 'bg-violet-50 text-violet-700' : 'text-slate-600 hover:bg-slate-100'}`}>
+    {children}
+  </button>
+);
+const Card = ({ title, right, children, className = '' }) => (
+  <section className={`rounded-xl border border-slate-200 bg-white p-3.5 ${className}`}>
+    {(title || right) && <div className="mb-2.5 flex items-center justify-between"><h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{title}</h3>{right}</div>}
+    {children}
+  </section>
+);
+const Chip = ({ active, onClick, children, title }) => (
+  <button type="button" onClick={onClick} title={title}
+    className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${active ? 'border-violet-600 bg-violet-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-violet-300 hover:text-violet-700'}`}>{children}</button>
+);
+const STATUS_STYLE = {
+  exact: { label: 'Exact fit',  cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200', bar: 'bg-emerald-500', fill: '#10b981' },
+  short: { label: 'Too short',  cls: 'bg-amber-50 text-amber-700 ring-amber-200',       bar: 'bg-amber-500',   fill: '#f59e0b' },
+  long:  { label: 'Too long',   cls: 'bg-rose-50 text-rose-700 ring-rose-200',          bar: 'bg-rose-500',    fill: '#f43f5e' },
+  empty: { label: 'No beads yet', cls: 'bg-slate-50 text-slate-500 ring-slate-200',     bar: 'bg-slate-300',   fill: '#94a3b8' },
+};
+const StatusPill = ({ status }) => <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold ring-1 ${STATUS_STYLE[status].cls}`}>{STATUS_STYLE[status].label}</span>;
+
+/* =========================================================================
+   7. HISTORY (undo / redo)
+   ========================================================================= */
+function useHistory(init) {
+  const [h, setH] = useState(() => ({ past: [], present: typeof init === 'function' ? init() : init, future: [] }));
+  const presentRef = useRef(h.present); presentRef.current = h.present;
+  const snapRef = useRef(null);
+  const api = useMemo(() => ({
+    commit: u => setH(s => { const n = typeof u === 'function' ? u(s.present) : u; return n === s.present ? s : { past: [...s.past, s.present].slice(-150), present: n, future: [] }; }),
+    replace: u => setH(s => { const n = typeof u === 'function' ? u(s.present) : u; return n === s.present ? s : { ...s, present: n }; }),
+    begin: () => { snapRef.current = presentRef.current; },
+    end: () => { const snap = snapRef.current; snapRef.current = null; if (!snap) return; setH(s => s.present === snap ? s : { past: [...s.past, snap].slice(-150), present: s.present, future: [] }); },
+    undo: () => setH(s => s.past.length ? { past: s.past.slice(0, -1), present: s.past[s.past.length - 1], future: [s.present, ...s.future] } : s),
+    redo: () => setH(s => s.future.length ? { past: [...s.past, s.present], present: s.future[0], future: s.future.slice(1) } : s),
+  }), []);
+  return [h.present, api, h.past.length > 0, h.future.length > 0];
+}
+
+/* =========================================================================
+   8. SIZING MATH
+   ========================================================================= */
+function sizing(beads, st) {
+  const total = beads.reduce((a, b) => a + beadLen(b), 0);
+  const claspMm = st.closure === 'custom' ? Math.max(0, +st.customClaspMm || 0) : CLOSURES[st.closure].mm;
+  const avgAcross = beads.length ? beads.reduce((a, b) => a + beadAcross(b), 0) / beads.length : 8;
+  const easeMm = st.product === 'bracelet' ? (st.ease === 'auto' ? 0.75 * Math.PI * avgAcross : EASES[st.ease].cm * 10) : 0;
+  const baseMm = (st.product === 'bracelet' ? +st.wristCm : +st.necklaceCm) * 10 || 0;
+  const targetMm = baseMm + easeMm;
+  const finishedMm = total + claspMm;
+  const diff = finishedMm - targetMm;
+  const tol = Math.max(0, +st.tol || 0);
+  const status = beads.length === 0 ? 'empty' : Math.abs(diff) <= tol ? 'exact' : diff < 0 ? 'short' : 'long';
+  const innerMm = finishedMm - Math.PI * avgAcross;
+  return { total, claspMm, avgAcross, easeMm, baseMm, targetMm, finishedMm, diff, tol, status, innerMm, requiredMm: targetMm - claspMm };
+}
+function recommend(diff, L, status) {
+  if (status === 'exact' || status === 'empty' || L <= 0) return { count: 0, after: diff };
+  const count = Math.round(Math.abs(diff) / L);
+  return { count, after: diff + (diff < 0 ? 1 : -1) * count * L };
+}
+
+/* =========================================================================
+   9. APP
+   ========================================================================= */
+const STORE_KEY = 'beadly-studio-v1';
+const DEFAULT_SETTINGS = { product: 'bracelet', wristCm: 16, ease: 'comfort', necklaceCm: 45, closure: 'stretch', customClaspMm: 10, tol: 3 };
+
+function initialDesign(settings) {
+  const sz = sizing([], settings);
+  const rng = mulberry32(7);
+  const seq = GENERATORS[0].build({ pool: [MAT.rose, MAT.moon, MAT.amethyst], spacer: 'gold-h', size: 8, rng });
+  return fitSequence(seq, sz.requiredMm).arr.map(it => makeBead(it.mat, it.size));
+}
+function loadSaved() {
+  try { const raw = localStorage.getItem(STORE_KEY); if (!raw) return null; const d = JSON.parse(raw); if (!Array.isArray(d.beads)) return null; d.beads = d.beads.filter(b => MAT[b.mat] && SIZES.includes(b.size)); return d; } catch (e) { return null; }
+}
+
+function App() {
+  const saved = useMemo(loadSaved, []);
+  const [settings, setSettings] = useState(() => ({ ...DEFAULT_SETTINGS, ...(saved?.settings || {}) }));
+  const patch = p => setSettings(s => ({ ...s, ...p }));
+  const [beads, hist, canUndo, canRedo] = useHistory(() => saved?.beads?.length ? saved.beads : initialDesign({ ...DEFAULT_SETTINGS, ...(saved?.settings || {}) }));
+  const [selected, setSelected] = useState(null);
+  const [snap, setSnap] = useState(saved?.snap ?? true);
+  const [view, setView] = useState(saved?.view || 'circular');
+  const [grid, setGrid] = useState(false);
+  const [activeSize, setActiveSize] = useState('preset');
+  const [lastMat, setLastMat] = useState('rose');
+  const [leftTab, setLeftTab] = useState('beads');
+  const [palette, setPalette] = useState('blush');
+  const [seed, setSeed] = useState(1);
+  const [genSize, setGenSize] = useState(8);
+  const [query, setQuery] = useState('');
+  const [dragUid, setDragUid] = useState(null);
+  const [dragPt, setDragPt] = useState(null);
+  const [trashHot, setTrashHot] = useState(false);
+  const [dropHint, setDropHint] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [name, setName] = useState(saved?.name || 'My bead design');
+
+  const svgRef = useRef(null);
+  const trashRef = useRef(null);
+  const dragRef = useRef(null);
+  const toastTimer = useRef(null);
+
+  const say = msg => { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 2200); };
+
+  // ---- derived data
+  const sz = useMemo(() => sizing(beads, settings), [beads, settings]);
+  const layoutOpts = { view: snap ? view : 'circular', claspMm: sz.claspMm, targetMm: sz.targetMm };
+  const layout = useMemo(() => computeLayout(beads, layoutOpts), [beads, snap, view, sz.claspMm, sz.targetMm]);
+  const posByUid = useMemo(() => Object.fromEntries(layout.pos.map(p => [p.uid, p])), [layout]);
+  const selIndex = beads.findIndex(b => b.uid === selected);
+  const selBead = selIndex >= 0 ? beads[selIndex] : null;
+
+  const live = useRef({}); live.current = { beads, layout, snap, grid, sz, layoutOpts, selected };
+
+  useEffect(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify({ beads, settings, snap, view, name })); } catch (e) {} }, [beads, settings, snap, view, name]);
+  useEffect(() => { if (selected && !beads.some(b => b.uid === selected)) setSelected(null); }, [beads, selected]);
+
+  // freeform screen position (mm offsets from the centre, scaled)
+  const freePos = b => {
+    if (b.fx == null) { const p = posByUid[b.uid]; return p ? { x: p.x, y: p.y, rot: p.rot } : { x: CX, y: CY, rot: 0 }; }
+    return { x: CX + b.fx * layout.scale, y: CY + b.fy * layout.scale, rot: b.rot || 0 };
+  };
+  const snapGrid = v => (grid ? Math.round(v / GRID_MM) * GRID_MM : v);
+
+  // A point on the target ring at arc-length s (used to place new freeform beads)
+  const ringSpot = (s, targetMm) => { const Rm = targetMm / (2 * Math.PI); const th = -Math.PI / 2 + (2 * Math.PI * s) / targetMm; return { fx: Rm * Math.cos(th), fy: Rm * Math.sin(th), rot: (th * 180) / Math.PI + 90 }; };
+
+  /* ---------------- bead operations ---------------- */
+  const sizeFor = matId => (activeSize === 'preset' ? MAT[matId].size : activeSize);
+
+  const addBeads = useCallback((matId, { point = null, count = 1, size = null } = {}) => {
+    const { beads, layout, snap, sz, selected } = live.current;
+    const bsize = size || (activeSize === 'preset' ? MAT[matId].size : activeSize);
+    const fresh = Array.from({ length: count }, () => makeBead(matId, bsize));
+    let idx;
+    if (snap && point) idx = insertionIndex(layout, point.x, point.y);
+    else { const si = beads.findIndex(b => b.uid === selected); idx = si >= 0 ? si + 1 : beads.length; }
+    if (!snap) {
+      let s = sz.claspMm / 2 + sz.total;
+      fresh.forEach((b, i) => {
+        if (point && i === 0) { b.fx = snapGrid((point.x - CX) / layout.scale); b.fy = snapGrid((point.y - CY) / layout.scale); }
+        else { const sp = ringSpot(s + beadLen(b) / 2, Math.max(sz.targetMm, 40)); b.fx = snapGrid(sp.fx); b.fy = snapGrid(sp.fy); b.rot = sp.rot; }
+        s += beadLen(b);
+      });
+    }
+    hist.commit(prev => [...prev.slice(0, idx), ...fresh, ...prev.slice(idx)]);
+    setSelected(fresh[fresh.length - 1].uid);
+    setLastMat(matId);
+  }, [activeSize, grid]);
+
+  const removeBead = uid => { hist.commit(prev => prev.filter(b => b.uid !== uid)); setSelected(null); };
+  const duplicate = () => {
+    if (!selBead) return;
+    const copy = makeBead(selBead.mat, selBead.size, selBead.fx != null ? { fx: selBead.fx + selBead.size, fy: selBead.fy, rot: selBead.rot } : {});
+    hist.commit(prev => { const i = prev.findIndex(b => b.uid === selBead.uid); return [...prev.slice(0, i + 1), copy, ...prev.slice(i + 1)]; });
+    setSelected(copy.uid);
+  };
+  const moveSel = dir => {
+    if (selIndex < 0) return;
+    hist.commit(prev => { const i = prev.findIndex(b => b.uid === selected); const j = (i + dir + prev.length) % prev.length; const a = [...prev]; [a[i], a[j]] = [a[j], a[i]]; return a; });
+  };
+  const updateSel = p => { if (selBead) hist.commit(prev => prev.map(b => (b.uid === selBead.uid ? { ...b, ...p } : b))); };
+  const clearAll = () => { if (!beads.length) return; hist.commit([]); setSelected(null); say('Canvas cleared — Undo to restore'); };
+
+  const toggleSnap = on => {
+    if (on === snap) return;
+    if (!on) {
+      // freeze the current circular positions into freeform mm coordinates
+      const lo = computeLayout(beads, { ...layoutOpts, view: 'circular' });
+      hist.commit(beads.map((b, i) => ({ ...b, fx: (lo.pos[i].x - CX) / lo.scale, fy: (lo.pos[i].y - CY) / lo.scale, rot: lo.pos[i].rot })));
+      say('Freeform: drag beads anywhere');
+    } else {
+      // order beads clockwise from 12 o'clock, then lock them onto the strand
+      const key = b => { if (b.fx == null) return 0; const a = Math.atan2(b.fy, b.fx) + Math.PI / 2; return ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); };
+      hist.commit([...beads].sort((a, b) => key(a) - key(b)));
+      say('Snapped to strand (ordered clockwise from the clasp)');
+    }
+    setSnap(on);
+  };
+
+  /* ---------------- pointer: drag beads on the canvas ---------------- */
+  const toSvg = (clientX, clientY) => { const svg = svgRef.current; const pt = svg.createSVGPoint(); pt.x = clientX; pt.y = clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+  const overTrash = (cx, cy) => { const r = trashRef.current?.getBoundingClientRect(); return r && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; };
+
+  const onBeadDown = (e, uid) => {
+    if (e.button !== 0) return;
+    e.stopPropagation(); e.preventDefault();
+    setSelected(uid);
+    const p = toSvg(e.clientX, e.clientY);
+    const { snap, beads, layout } = live.current;
+    const b = beads.find(q => q.uid === uid);
+    const here = snap ? posByUid[uid] : freePos(b);
+    dragRef.current = { uid, sx: p.x, sy: p.y, offX: p.x - here.x, offY: p.y - here.y, moved: false, scale: layout.scale };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp, { once: true });
+  };
+
+  const onMove = e => {
+    const d = dragRef.current; if (!d) return;
+    const p = toSvg(e.clientX, e.clientY);
+    if (!d.moved) { if (Math.hypot(p.x - d.sx, p.y - d.sy) < 3) return; d.moved = true; hist.begin(); setDragUid(d.uid); }
+    const x = clamp(p.x - d.offX, 0, VB_W), y = clamp(p.y - d.offY, 0, VB_H);
+    setDragPt({ x, y });
+    setTrashHot(overTrash(e.clientX, e.clientY));
+    const { snap, layoutOpts, grid } = live.current;
+    if (snap) {
+      hist.replace(prev => {
+        const dragged = prev.find(b => b.uid === d.uid); if (!dragged) return prev;
+        const others = prev.filter(b => b.uid !== d.uid);
+        const idx = insertionIndex(computeLayout(others, layoutOpts), p.x, p.y);
+        if (prev[idx] === dragged) return prev;
+        return [...others.slice(0, idx), dragged, ...others.slice(idx)];
+      });
+    } else {
+      const g = v => (grid ? Math.round(v / GRID_MM) * GRID_MM : v);
+      hist.replace(prev => prev.map(b => (b.uid === d.uid ? { ...b, fx: g((x - CX) / d.scale), fy: g((y - CY) / d.scale) } : b)));
+    }
+  };
+
+  const onUp = e => {
+    window.removeEventListener('pointermove', onMove);
+    const d = dragRef.current; dragRef.current = null;
+    if (d && d.moved) {
+      if (overTrash(e.clientX, e.clientY)) { hist.replace(prev => prev.filter(b => b.uid !== d.uid)); setSelected(null); say('Bead removed'); }
+      hist.end();
+    }
+    setDragUid(null); setDragPt(null); setTrashHot(false);
+  };
+
+  /* ---------------- HTML5 drag from the catalog ---------------- */
+  const onCanvasDragOver = e => {
+    if (![...e.dataTransfer.types].includes('application/x-bead')) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+    if (snap) { const p = toSvg(e.clientX, e.clientY); setDropHint(gapPoint(layout, insertionIndex(layout, p.x, p.y))); }
+  };
+  const onCanvasDrop = e => {
+    e.preventDefault(); setDropHint(null);
+    const id = e.dataTransfer.getData('application/x-bead') || e.dataTransfer.getData('text/plain');
+    if (!MAT[id]) return;
+    addBeads(id, { point: toSvg(e.clientX, e.clientY) });
+  };
+
+  /* ---------------- keyboard shortcuts ---------------- */
+  useEffect(() => {
+    const onKey = e => {
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (['input', 'select', 'textarea'].includes(tag)) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? hist.redo() : hist.undo(); return; }
+      if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); hist.redo(); return; }
+      if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicate(); return; }
+      if (!selected) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeBead(selected); }
+      else if (e.key === 'Escape') setSelected(null);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault(); const dir = e.key === 'ArrowLeft' ? -1 : 1;
+        if (e.altKey) moveSel(dir); else if (beads.length) setSelected(beads[(selIndex + dir + beads.length) % beads.length].uid);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  /* ---------------- suggestions ---------------- */
+  const suggestions = useMemo(() => {
+    const items = GENERATORS.map((g, gi) => {
+      const rng = mulberry32(seed * 1009 + gi * 7919 + hashStr(palette));
+      const pool = getPool(palette, rng);
+      const seq = g.build({ pool, spacer: spacerFor(palette), size: genSize, rng });
+      const easeMm = settings.product === 'bracelet' ? (settings.ease === 'auto' ? 0.75 * Math.PI * genSize : EASES[settings.ease].cm * 10) : 0;
+      const target = sz.baseMm + easeMm;
+      const best = fitSequence(seq, target - sz.claspMm);
+      const diff = best.L + sz.claspMm - target;
+      return { ...g, items: best.arr, length: best.L, target, status: Math.abs(diff) <= sz.tol ? 'exact' : diff < 0 ? 'short' : 'long', diff };
+    });
+    return items;
+  }, [seed, palette, genSize, sz.baseMm, sz.claspMm, sz.tol, settings.product, settings.ease]);
+
+  const applySuggestion = sg => {
+    hist.commit(sg.items.map(it => makeBead(it.mat, it.size)));
+    setSnap(true); setSelected(null);
+    say(`Applied “${sg.name}” · ${sg.items.length} beads`);
+  };
+
+  /* ---------------- fit recommendation ---------------- */
+  const active = selBead ? { mat: selBead.mat, size: selBead.size, from: 'selected' } : { mat: lastMat, size: sizeFor(lastMat), from: 'sidebar' };
+  const activeLen = active.size * SHAPES[MAT[active.mat].shape].along;
+  const rec = recommend(sz.diff, activeLen, sz.status);
+  const matching = beads.filter(b => b.mat === active.mat && b.size === active.size);
+  const applyFix = () => {
+    if (!rec.count) return;
+    if (sz.diff < 0) { addBeads(active.mat, { count: rec.count, size: active.size }); say(`Added ${rec.count} × ${MAT[active.mat].name} ${active.size}mm`); }
+    else {
+      let left = rec.count;
+      const kill = new Set();
+      for (let i = beads.length - 1; i >= 0 && left > 0; i--) if (beads[i].mat === active.mat && beads[i].size === active.size) { kill.add(beads[i].uid); left--; }
+      hist.commit(prev => prev.filter(b => !kill.has(b.uid)));
+      say(`Removed ${kill.size} × ${MAT[active.mat].name} ${active.size}mm`);
+    }
+  };
+
+  /* ---------------- export ---------------- */
+  const exportSVG = () => {
+    const svg = svgRef.current.cloneNode(true);
+    svg.querySelectorAll('[data-ui]').forEach(n => n.remove());
+    svg.querySelectorAll('[data-x]').forEach(n => { n.setAttribute('transform', `translate(${n.getAttribute('data-x')},${n.getAttribute('data-y')})`); n.removeAttribute('style'); n.removeAttribute('class'); });
+    const defs = document.querySelector('#bead-defs defs').cloneNode(true);
+    svg.insertBefore(defs, svg.firstChild);
+    svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    svg.setAttribute('width', VB_W); svg.setAttribute('height', VB_H);
+    const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (name || 'bead-design').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') + '.svg'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    say('Exported SVG');
+  };
+
+  /* ---------------- bill of materials ---------------- */
+  const bom = useMemo(() => {
+    const m = new Map();
+    beads.forEach(b => { const k = b.mat + '|' + b.size; const e = m.get(k) || { mat: b.mat, size: b.size, n: 0, len: 0 }; e.n++; e.len += beadLen(b); m.set(k, e); });
+    return [...m.values()].sort((a, b) => b.n - a.n);
+  }, [beads]);
+
+  const filtered = CATALOG.filter(m => !query || m.name.toLowerCase().includes(query.toLowerCase()) || SHAPES[m.shape].label.toLowerCase().includes(query.toLowerCase()));
+  const S = STATUS_STYLE[sz.status];
+
+  /* =====================================================================
+     RENDER
+     ===================================================================== */
+  const renderOrder = dragUid ? [...beads.filter(b => b.uid !== dragUid), ...beads.filter(b => b.uid === dragUid)] : beads;
+
+  return (
+    <div className="flex h-full flex-col">
+      <BeadDefs />
+
+      {/* ---------------- TOP TOOLBAR ---------------- */}
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
+        <div className="flex items-center gap-2 pr-2">
+          <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white shadow-sm"><Icon d={I.beads} className="w-4 h-4" /></div>
+          <div className="leading-tight">
+            <div className="text-[13px] font-bold tracking-tight text-slate-800">Beadly Studio</div>
+            <input value={name} onChange={e => setName(e.target.value)} className="w-40 rounded bg-transparent text-[11.5px] text-slate-400 outline-none hover:bg-slate-50 focus:bg-slate-50 focus:text-slate-600" />
+          </div>
+        </div>
+        <div className="h-6 w-px bg-slate-200" />
+        <ToolBtn onClick={hist.undo} disabled={!canUndo} title="Undo (Ctrl+Z)"><Icon d={I.undo} />Undo</ToolBtn>
+        <ToolBtn onClick={hist.redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)"><Icon d={I.redo} />Redo</ToolBtn>
+        <ToolBtn onClick={clearAll} disabled={!beads.length} title="Remove all beads"><Icon d={I.trash} />Clear</ToolBtn>
+        <div className="h-6 w-px bg-slate-200" />
+        <Toggle checked={snap} onChange={toggleSnap} label="Snap to strand" sub={snap ? 'Beads lock tightly on the cord' : 'Freeform placement'} />
+        <Segmented disabled={!snap} value={view} onChange={setView} options={[{ value: 'circular', label: 'Circle', icon: I.ring, title: 'Closed loop preview' }, { value: 'linear', label: 'Line', icon: I.line, title: 'Straight strand with ruler' }]} />
+        {!snap && <Toggle checked={grid} onChange={setGrid} label="Snap to grid" sub={`${GRID_MM} mm grid`} />}
+        <div className="flex-1" />
+        <button type="button" onClick={() => setLeftTab('designs')} className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-500 px-3 py-1.5 text-[13px] font-semibold text-white shadow-sm hover:brightness-110"><Icon d={I.spark} />Suggest design</button>
+        <ToolBtn onClick={exportSVG} disabled={!beads.length} title="Download the canvas as SVG"><Icon d={I.down} />Export</ToolBtn>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        {/* ---------------- LEFT SIDEBAR ---------------- */}
+        <aside className="flex w-[300px] shrink-0 flex-col border-r border-slate-200 bg-white">
+          <div className="flex gap-1 border-b border-slate-100 p-2">
+            {[{ id: 'beads', label: 'Beads', icon: I.beads }, { id: 'designs', label: 'Suggest', icon: I.spark }].map(t => (
+              <button key={t.id} type="button" onClick={() => setLeftTab(t.id)}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-[13px] font-semibold transition ${leftTab === t.id ? 'bg-violet-50 text-violet-700' : 'text-slate-500 hover:bg-slate-50'}`}>
+                <Icon d={t.icon} />{t.label}
+              </button>
+            ))}
+          </div>
+
+          {leftTab === 'beads' ? (
+            <div className="thin-scroll flex-1 overflow-y-auto p-3">
+              <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search beads or shapes…" className="mb-3 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] outline-none focus:border-violet-400 focus:bg-white" />
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Bead size</div>
+              <div className="mb-3 flex flex-wrap gap-1">
+                <Chip active={activeSize === 'preset'} onClick={() => setActiveSize('preset')} title="Use each bead's own preset size">Preset</Chip>
+                {SIZES.map(s => <Chip key={s} active={activeSize === s} onClick={() => setActiveSize(s)}>{s}mm</Chip>)}
+              </div>
+              <p className="mb-3 rounded-lg bg-violet-50/70 px-2.5 py-2 text-[11.5px] leading-snug text-violet-700">Click a bead to add it after the selected bead, or drag it onto the canvas to drop it exactly where you want.</p>
+              {GROUPS.map(g => {
+                const items = filtered.filter(m => m.group === g);
+                if (!items.length) return null;
+                return (
+                  <div key={g} className="mb-4">
+                    <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{g}</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {items.map(m => {
+                        const s = sizeFor(m.id);
+                        return (
+                          <button key={m.id} type="button" draggable
+                            onDragStart={e => { e.dataTransfer.setData('application/x-bead', m.id); e.dataTransfer.setData('text/plain', m.id); e.dataTransfer.effectAllowed = 'copy'; }}
+                            onDragEnd={() => setDropHint(null)}
+                            onClick={() => addBeads(m.id)}
+                            title={`${m.name} · ${SHAPES[m.shape].label} · ${s}mm (${fmtMm(s * SHAPES[m.shape].along)} mm strung)`}
+                            className={`group flex flex-col items-center rounded-lg border p-1.5 pb-1 transition hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-sm ${lastMat === m.id ? 'border-violet-300 bg-violet-50/40' : 'border-slate-100 bg-slate-50/60'}`}>
+                            <BeadThumb matId={m.id} size={s} />
+                            <span className="mt-0.5 w-full truncate text-center text-[10.5px] font-medium text-slate-600">{m.name}</span>
+                            <span className="text-[10px] text-slate-400">{s}mm · {SHAPES[m.shape].label.split(' ')[0]}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="thin-scroll flex-1 overflow-y-auto p-3">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Palette</div>
+              <div className="mb-3 flex flex-wrap gap-1">{PALETTES.map(p => <Chip key={p.id} active={palette === p.id} onClick={() => setPalette(p.id)}>{p.label}</Chip>)}</div>
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Main bead size</div>
+              <div className="mb-3 flex flex-wrap gap-1">{SIZES.map(s => <Chip key={s} active={genSize === s} onClick={() => setGenSize(s)}>{s}mm</Chip>)}</div>
+              <div className="mb-3 flex items-center justify-between">
+                <span className="text-[11.5px] text-slate-500">Sized for <b className="text-slate-700">{fmtCm(suggestions[0]?.target || sz.targetMm)}</b> {settings.product}</span>
+                <button type="button" onClick={() => setSeed(s => s + 1)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11.5px] font-medium text-slate-600 hover:border-violet-300 hover:text-violet-700"><Icon d={I.shuffle} className="w-3.5 h-3.5" />Shuffle</button>
+              </div>
+              <div className="space-y-2.5">
+                {suggestions.map(sg => (
+                  <div key={sg.id} className="group flex gap-3 rounded-xl border border-slate-200 bg-white p-2.5 transition hover:border-violet-300 hover:shadow-sm">
+                    <div className="h-[92px] w-[92px] shrink-0 rounded-lg bg-slate-50"><MiniPreview items={sg.items} targetMm={sg.target} claspMm={sz.claspMm} /></div>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <div className="text-[13px] font-semibold text-slate-800">{sg.name}</div>
+                      <div className="text-[11px] leading-snug text-slate-500">{sg.desc}</div>
+                      <div className="mt-auto flex items-center justify-between pt-1.5">
+                        <span className="flex items-center gap-1 whitespace-nowrap text-[10px] text-slate-400"><span className={`h-1.5 w-1.5 rounded-full ${STATUS_STYLE[sg.status].bar}`} title={STATUS_STYLE[sg.status].label} />{sg.items.length} beads · {((sg.length + sz.claspMm) / 10).toFixed(1)}cm</span>
+                        <button type="button" onClick={() => applySuggestion(sg)} className="rounded-md bg-violet-600 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-violet-700">Apply</button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-[11px] leading-snug text-slate-400">Each layout picks the bead count whose strung length lands closest to your target, so applying one starts you at (or within a bead of) a perfect fit.</p>
+            </div>
+          )}
+        </aside>
+
+        {/* ---------------- CENTRE CANVAS ---------------- */}
+        <main className="canvas-bg relative flex min-w-0 flex-1 flex-col items-center justify-center p-5">
+          <div className="relative w-full max-w-[1040px] overflow-hidden rounded-2xl bg-white shadow-[0_2px_24px_rgba(30,27,46,.08)] ring-1 ring-slate-200/70" style={{ aspectRatio: `${VB_W}/${VB_H}` }}
+            onDragOver={onCanvasDragOver} onDragLeave={() => setDropHint(null)} onDrop={onCanvasDrop}>
+            <svg ref={svgRef} viewBox={`0 0 ${VB_W} ${VB_H}`} className="h-full w-full select-none" style={{ touchAction: 'none' }} onPointerDown={() => setSelected(null)}>
+              <rect width={VB_W} height={VB_H} fill="#fdfcfb" />
+              {/* grid */}
+              {!snap && grid && (() => {
+                const step = GRID_MM * layout.scale; const dots = [];
+                if (step >= 6) for (let x = CX % step; x < VB_W; x += step) for (let y = CY % step; y < VB_H; y += step) dots.push(<circle key={x + '-' + y} cx={x} cy={y} r="1" fill="#d9d4e8" />);
+                return <g data-ui="1">{dots}</g>;
+              })()}
+
+              {/* ---- strand guides ---- */}
+              {layout.kind === 'circular' && (
+                <g>
+                  <circle data-ui="1" cx={CX} cy={CY} r={layout.targetRPx} fill="none" stroke="#c4b5fd" strokeWidth="1.5" strokeDasharray="6 6" />
+                  {snap && <circle cx={CX} cy={CY} r={layout.rPx} fill="none" stroke="#cdbb9c" strokeWidth="1.6" />}
+                  {snap && sz.claspMm > 0 && (() => {
+                    const half = (Math.PI * sz.claspMm) / layout.C; const a1 = -Math.PI / 2 - half, a2 = -Math.PI / 2 + half; const r = layout.rPx;
+                    const ax = CX + r * Math.cos(a1), ay = CY + r * Math.sin(a1), bx = CX + r * Math.cos(a2), by = CY + r * Math.sin(a2);
+                    const L = Math.max(10, sz.claspMm * layout.scale * .55);
+                    return (
+                      <g>
+                        <path d={`M${ax},${ay} A${r},${r} 0 0 1 ${bx},${by}`} fill="none" stroke="#c9a24a" strokeWidth="2.6" strokeDasharray="3.5 2" />
+                        <g transform={`translate(${CX},${CY - r})`}>
+                          <ellipse rx={L * .42} ry={L * .24} fill="#f6e7b8" stroke="#b98d2e" strokeWidth="2" />
+                          <circle cx={L * .62} r={L * .14} fill="none" stroke="#b98d2e" strokeWidth="2" />
+                        </g>
+                      </g>
+                    );
+                  })()}
+                  {snap && sz.claspMm === 0 && beads.length > 0 && <circle cx={CX} cy={CY - layout.rPx} r="2.6" fill="#a8916b" />}
+                  {snap && layout.rPx > 110 && beads.length > 0 && (
+                    <g data-ui="1" textAnchor="middle" style={{ pointerEvents: 'none' }}>
+                      <text x={CX} y={CY - 14} fontSize="30" fontWeight="700" fill="#1e1b2e">{(sz.finishedMm / 10).toFixed(1)}<tspan fontSize="16" fontWeight="500" fill="#94a3b8"> cm</tspan></text>
+                      <text x={CX} y={CY + 12} fontSize="13" fill="#64748b">{beads.length} beads · target {(sz.targetMm / 10).toFixed(1)} cm</text>
+                      <rect x={CX - 48} y={CY + 24} width="96" height="22" rx="11" fill={S.fill} opacity=".14" />
+                      <text x={CX} y={CY + 39.5} fontSize="12" fontWeight="700" fill={S.fill}>{S.label}{sz.status === 'exact' || sz.status === 'empty' ? '' : ` · ${sz.diff > 0 ? '+' : '−'}${fmtMm(Math.abs(sz.diff))} mm`}</text>
+                    </g>
+                  )}
+                </g>
+              )}
+              {layout.kind === 'linear' && (
+                <g>
+                  {Array.from({ length: layout.rows }, (_, r) => {
+                    const rs = r * layout.rowLen, re = rs + layout.rowLen; const y = layout.y0 + r * layout.gap;
+                    const cordEnd = Math.min(re, layout.C) - rs; const ry = y + 48;
+                    const ticks = [];
+                    for (let s = Math.ceil(rs / 10) * 10; s <= re; s += 10) {
+                      const x = layout.x0 + (s - rs) * layout.scale, major = s % 50 === 0, labelEvery = layout.scale * 10 >= 28 ? 10 : 50;
+                      ticks.push(<g key={s}><line x1={x} x2={x} y1={ry} y2={ry + (major ? 9 : 5)} stroke="#cbd5e1" />{s % labelEvery === 0 && <text x={x} y={ry + 21} fontSize="10" textAnchor="middle" fill="#94a3b8">{s / 10}</text>}</g>);
+                    }
+                    return (
+                      <g key={r}>
+                        {cordEnd > 0 && <line x1={layout.x0} x2={layout.x0 + cordEnd * layout.scale} y1={y} y2={y} stroke="#cdbb9c" strokeWidth="1.6" />}
+                        <g data-ui="1"><line x1={layout.x0} x2={layout.x0 + layout.rowLen * layout.scale} y1={ry} y2={ry} stroke="#cbd5e1" />{ticks}</g>
+                      </g>
+                    );
+                  })}
+                  {sz.claspMm > 0 && beads.length > 0 && (() => { const a = layout.place(sz.total), b = layout.place(Math.min(sz.total + sz.claspMm, layout.rows * layout.rowLen - .01)); const L = Math.max(10, sz.claspMm * layout.scale * .5);
+                    return <g><line x1={a.x} x2={a.row === b.row ? b.x : a.x + 20} y1={a.y} y2={a.y} stroke="#c9a24a" strokeWidth="2.6" strokeDasharray="3.5 2" /><g transform={`translate(${(a.x + (a.row === b.row ? b.x : a.x + 20)) / 2},${a.y})`}><ellipse rx={L * .42} ry={L * .24} fill="#f6e7b8" stroke="#b98d2e" strokeWidth="2" /></g></g>; })()}
+                  {(() => { const t = layout.place(Math.min(sz.targetMm, layout.rows * layout.rowLen - .01)); return (
+                    <g data-ui="1"><line x1={t.x} x2={t.x} y1={t.y - 40} y2={t.y + 40} stroke="#8b5cf6" strokeWidth="1.5" strokeDasharray="5 4" /><text x={t.x} y={t.y - 46} fontSize="11" fontWeight="600" textAnchor="middle" fill="#7c3aed">target {(sz.targetMm / 10).toFixed(1)} cm</text></g>); })()}
+                  <text data-ui="1" x={layout.x0} y={VB_H - 22} fontSize="11.5" fill="#94a3b8">Ruler in cm along the cord{layout.rows > 1 ? ` · strand wraps across ${layout.rows} rows of ${(layout.rowLen / 10).toFixed(1)} cm` : ''}</text>
+                </g>
+              )}
+              {!snap && beads.length > 1 && (
+                <polyline data-ui="1" points={[...beads, beads[0]].map(b => { const p = freePos(b); return `${p.x},${p.y}`; }).join(' ')} fill="none" stroke="#c4b5fd" strokeWidth="1" strokeDasharray="2 4" />
+              )}
+
+              {/* ---- beads ---- */}
+              {renderOrder.map(b => {
+                const isDrag = dragUid === b.uid;
+                let x, y, rot;
+                if (snap) { const p = posByUid[b.uid]; if (!p) return null; x = isDrag && dragPt ? dragPt.x : p.x; y = isDrag && dragPt ? dragPt.y : p.y; rot = p.rot; }
+                else ({ x, y, rot } = freePos(b));
+                return (
+                  <g key={b.uid} data-x={x.toFixed(2)} data-y={y.toFixed(2)} className={`bead-g ${isDrag ? 'no-anim' : ''}`}
+                    style={{ transform: `translate(${x}px, ${y}px) scale(${isDrag ? 1.12 : 1})`, cursor: isDrag ? 'grabbing' : 'grab', opacity: isDrag && trashHot ? .45 : 1 }}
+                    onPointerDown={e => onBeadDown(e, b.uid)}>
+                    <Bead matId={b.mat} size={b.size} scale={layout.scale} rot={rot} seedKey={b.uid} selected={selected === b.uid} lifted={isDrag} />
+                  </g>
+                );
+              })}
+
+              {dropHint && <g data-ui="1" style={{ pointerEvents: 'none' }}><circle cx={dropHint.x} cy={dropHint.y} r="6" fill="#7c3aed" /><circle className="pulse-ring" cx={dropHint.x} cy={dropHint.y} r="6" fill="none" stroke="#7c3aed" strokeWidth="2" /></g>}
+
+              {beads.length === 0 && (
+                <g data-ui="1" textAnchor="middle" style={{ pointerEvents: 'none' }}>
+                  <text x={CX} y={CY - 6} fontSize="20" fontWeight="600" fill="#475569">Start your design</text>
+                  <text x={CX} y={CY + 20} fontSize="13.5" fill="#94a3b8">Click or drag beads from the left — or use ✨ Suggest design</text>
+                </g>
+              )}
+            </svg>
+
+            {/* legend */}
+            <div className="pointer-events-none absolute left-3 top-3 rounded-lg bg-white/85 px-2.5 py-1.5 text-[11px] text-slate-500 shadow-sm ring-1 ring-slate-200/70 backdrop-blur">
+              <div className="flex items-center gap-1.5"><span className="inline-block h-0 w-5 border-t-2 border-dashed border-violet-300" />Target {fmtCm(sz.targetMm)}</div>
+              {snap && <div className="flex items-center gap-1.5"><span className="inline-block h-0 w-5 border-t-2 border-[#cdbb9c]" />Your strand {fmtCm(sz.finishedMm)}</div>}
+              {!snap && <div className="flex items-center gap-1.5"><span className="inline-block h-0 w-5 border-t border-dotted border-violet-400" />Bead order</div>}
+            </div>
+            <div className="pointer-events-none absolute right-3 top-3"><StatusPill status={sz.status} /></div>
+
+            {/* trash drop zone */}
+            <div ref={trashRef} className={`absolute bottom-3 right-3 flex items-center gap-1.5 rounded-xl border-2 border-dashed px-3 py-2 text-[12px] font-semibold transition-all ${dragUid ? 'opacity-100' : 'pointer-events-none opacity-0'} ${trashHot ? 'scale-110 border-rose-400 bg-rose-50 text-rose-600' : 'border-slate-300 bg-white/90 text-slate-500'}`}>
+              <Icon d={I.trash} />Drop to remove
+            </div>
+          </div>
+
+          <div className="mt-3 flex w-full max-w-[1040px] items-center justify-between text-[11.5px] text-slate-500">
+            <span><b className="text-slate-700">{beads.length}</b> beads · beads {fmtMm(sz.total)} mm + closure {fmtMm(sz.claspMm)} mm = <b className="text-slate-700">{fmtCm(sz.finishedMm)}</b> ({fmtIn(sz.finishedMm)})</span>
+            <span className="text-slate-400">{snap ? 'Drag a bead along the strand to reorder' : 'Drag beads anywhere'} · Del removes · Alt+←/→ reorders · Ctrl+Z undo</span>
+          </div>
+
+          {toast && <div className="toast pointer-events-none absolute bottom-12 left-1/2 rounded-full bg-slate-900/90 px-4 py-2 text-[12.5px] font-medium text-white shadow-lg" style={{ transform: 'translateX(-50%)' }}>{toast}</div>}
+        </main>
+
+        {/* ---------------- RIGHT INSPECTOR ---------------- */}
+        <aside className="thin-scroll w-[330px] shrink-0 space-y-3 overflow-y-auto border-l border-slate-200 bg-slate-50/60 p-3">
+          {/* selected bead */}
+          <Card title="Selected bead" right={selBead && <span className="text-[11px] text-slate-400">#{selIndex + 1} of {beads.length}</span>}>
+            {selBead ? (
+              <div>
+                <div className="flex items-center gap-3">
+                  <div className="grid h-16 w-16 place-items-center rounded-xl bg-slate-50 ring-1 ring-slate-100"><BeadThumb matId={selBead.mat} size={selBead.size} px={4.6} box={60} /></div>
+                  <div className="min-w-0">
+                    <div className="truncate text-[14px] font-semibold text-slate-800">{MAT[selBead.mat].name}</div>
+                    <div className="text-[11.5px] capitalize text-slate-500">{SHAPES[MAT[selBead.mat].shape].label} · {MAT[selBead.mat].finish}</div>
+                    <div className="text-[11.5px] text-slate-500">{selBead.size} mm · <b className="text-slate-600">{fmtMm(beadLen(selBead))} mm</b> on the cord</div>
+                  </div>
+                </div>
+                <div className="mt-3 mb-1 text-[11px] font-medium text-slate-400">Diameter</div>
+                <div className="flex flex-wrap gap-1">{SIZES.map(s => <Chip key={s} active={selBead.size === s} onClick={() => updateSel({ size: s })}>{s}mm</Chip>)}</div>
+                <div className="mt-3 mb-1 text-[11px] font-medium text-slate-400">Swap material</div>
+                <select value={selBead.mat} onChange={e => updateSel({ mat: e.target.value })} className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] outline-none focus:border-violet-400">
+                  {GROUPS.map(g => <optgroup key={g} label={g}>{CATALOG.filter(m => m.group === g).map(m => <option key={m.id} value={m.id}>{m.name} ({SHAPES[m.shape].label})</option>)}</optgroup>)}
+                </select>
+                <div className="mt-3 grid grid-cols-4 gap-1.5">
+                  <button type="button" onClick={() => moveSel(-1)} title="Move earlier (Alt+←)" className="flex items-center justify-center rounded-lg border border-slate-200 py-1.5 text-slate-600 hover:border-violet-300 hover:text-violet-700"><Icon d={I.left} /></button>
+                  <button type="button" onClick={() => moveSel(1)} title="Move later (Alt+→)" className="flex items-center justify-center rounded-lg border border-slate-200 py-1.5 text-slate-600 hover:border-violet-300 hover:text-violet-700"><Icon d={I.right} /></button>
+                  <button type="button" onClick={duplicate} title="Duplicate (Ctrl+D)" className="flex items-center justify-center rounded-lg border border-slate-200 py-1.5 text-slate-600 hover:border-violet-300 hover:text-violet-700"><Icon d={I.copy} /></button>
+                  <button type="button" onClick={() => removeBead(selBead.uid)} title="Delete (Del)" className="flex items-center justify-center rounded-lg border border-rose-200 py-1.5 text-rose-500 hover:bg-rose-50"><Icon d={I.trash} /></button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[12px] leading-snug text-slate-500">Click a bead on the canvas to resize, swap, reorder or delete it. Fit suggestions below use <b className="text-slate-700">{MAT[lastMat].name} {sizeFor(lastMat)}mm</b> from the bead panel.</p>
+            )}
+          </Card>
+
+          {/* sizing */}
+          <Card title="Size & fit">
+            <Segmented value={settings.product} onChange={v => patch({ product: v, closure: v === 'necklace' ? 'lobster' : 'stretch' })}
+              options={[{ value: 'bracelet', label: 'Bracelet' }, { value: 'necklace', label: 'Necklace' }]} />
+
+            {settings.product === 'bracelet' ? (
+              <>
+                <label className="mt-3 block text-[11px] font-medium text-slate-400">Wrist measurement</label>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <button type="button" onClick={() => patch({ wristCm: Math.max(10, +(settings.wristCm - 0.5).toFixed(1)) })} className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-violet-700"><Icon d={I.minus} /></button>
+                  <div className="relative flex-1"><input type="number" step="0.1" min="8" max="30" value={settings.wristCm} onChange={e => patch({ wristCm: e.target.value })} className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 pr-9 text-[13px] font-semibold outline-none focus:border-violet-400" /><span className="pointer-events-none absolute right-2.5 top-1.5 text-[12px] text-slate-400">cm</span></div>
+                  <button type="button" onClick={() => patch({ wristCm: Math.min(30, +(+settings.wristCm + 0.5).toFixed(1)) })} className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-violet-700"><Icon d={I.plus} /></button>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1">{WRIST_PRESETS.map(p => <Chip key={p.cm} active={+settings.wristCm === p.cm} onClick={() => patch({ wristCm: p.cm })}>{p.l} {p.cm}</Chip>)}</div>
+                <label className="mt-3 block text-[11px] font-medium text-slate-400">Fit ease (added to wrist)</label>
+                <select value={settings.ease} onChange={e => patch({ ease: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] outline-none focus:border-violet-400">
+                  {Object.entries(EASES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                </select>
+              </>
+            ) : (
+              <>
+                <label className="mt-3 block text-[11px] font-medium text-slate-400">Finished necklace length</label>
+                <div className="relative mt-1"><input type="number" step="0.5" min="20" max="200" value={settings.necklaceCm} onChange={e => patch({ necklaceCm: e.target.value })} className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 pr-9 text-[13px] font-semibold outline-none focus:border-violet-400" /><span className="pointer-events-none absolute right-2.5 top-1.5 text-[12px] text-slate-400">cm</span></div>
+                <div className="mt-1.5 flex flex-wrap gap-1">{NECK_PRESETS.map(p => <Chip key={p.cm} active={+settings.necklaceCm === p.cm} onClick={() => patch({ necklaceCm: p.cm })}>{p.l} {p.cm}</Chip>)}</div>
+              </>
+            )}
+
+            <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400">Closure / slack allowance</label>
+                <select value={settings.closure} onChange={e => patch({ closure: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] outline-none focus:border-violet-400">
+                  {Object.entries(CLOSURES).map(([k, v]) => <option key={k} value={k}>{v.label}{v.mm != null ? ` (${v.mm} mm)` : ''}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400">Tolerance</label>
+                <div className="relative mt-1 w-[74px]"><input type="number" min="0" max="20" step="0.5" value={settings.tol} onChange={e => patch({ tol: e.target.value })} className="h-[30px] w-full rounded-lg border border-slate-200 bg-white px-2 pr-7 text-[12.5px] outline-none focus:border-violet-400" /><span className="pointer-events-none absolute right-2 top-1.5 text-[11px] text-slate-400">±mm</span></div>
+              </div>
+            </div>
+            {settings.closure === 'custom' && (
+              <div className="relative mt-2"><input type="number" min="0" max="100" value={settings.customClaspMm} onChange={e => patch({ customClaspMm: e.target.value })} className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 pr-10 text-[13px] outline-none focus:border-violet-400" /><span className="pointer-events-none absolute right-2.5 top-1.5 text-[12px] text-slate-400">mm</span></div>
+            )}
+
+            {/* result */}
+            <div className="mt-3.5 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-100">
+              <div className="flex items-center justify-between">
+                <StatusPill status={sz.status} />
+                <span className={`text-[13px] font-bold ${sz.status === 'exact' ? 'text-emerald-600' : sz.status === 'short' ? 'text-amber-600' : sz.status === 'long' ? 'text-rose-600' : 'text-slate-400'}`}>{sz.status === 'empty' ? '—' : `${sz.diff >= 0 ? '+' : '−'}${fmtMm(Math.abs(sz.diff))} mm`}</span>
+              </div>
+              {(() => {
+                const maxV = Math.max(sz.targetMm, sz.finishedMm) * 1.12 || 1;
+                return (
+                  <div className="relative mt-2.5 h-2.5 rounded-full bg-slate-200">
+                    <div className={`absolute inset-y-0 left-0 rounded-full ${S.bar} transition-all`} style={{ width: `${(sz.finishedMm / maxV) * 100}%` }} />
+                    <div className="absolute -top-1 h-[18px] w-0.5 rounded bg-slate-700" style={{ left: `${(sz.targetMm / maxV) * 100}%` }} title="Target" />
+                  </div>
+                );
+              })()}
+              <dl className="mt-3 space-y-1 text-[12px]">
+                <div className="flex justify-between"><dt className="text-slate-500">Beads ({beads.length})</dt><dd className="font-medium tabular-nums">{fmtMm(sz.total)} mm</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-500">+ Closure allowance</dt><dd className="font-medium tabular-nums">{fmtMm(sz.claspMm)} mm</dd></div>
+                <div className="flex justify-between border-t border-slate-200 pt-1"><dt className="font-semibold text-slate-700">Finished length</dt><dd className="font-semibold tabular-nums">{fmtCm(sz.finishedMm)} <span className="font-normal text-slate-400">{fmtIn(sz.finishedMm)}</span></dd></div>
+                <div className="flex justify-between"><dt className="text-slate-500">Target{settings.product === 'bracelet' ? ` (wrist ${(+settings.wristCm).toFixed(1)} + ease ${(sz.easeMm / 10).toFixed(1)})` : ''}</dt><dd className="font-medium tabular-nums">{fmtCm(sz.targetMm)}</dd></div>
+                {settings.product === 'bracelet' && beads.length > 0 && (
+                  <div className="flex justify-between"><dt className="text-slate-500" title="Cord length minus π × average bead thickness">Inner opening ≈</dt><dd className={`font-medium tabular-nums ${sz.innerMm < sz.baseMm ? 'text-amber-600' : ''}`}>{fmtCm(sz.innerMm)}</dd></div>
+                )}
+              </dl>
+            </div>
+
+            {/* recommendation */}
+            {(sz.status === 'short' || sz.status === 'long') && (
+              <div className={`mt-3 rounded-xl p-3 ring-1 ${sz.status === 'short' ? 'bg-amber-50/70 ring-amber-200' : 'bg-rose-50/70 ring-rose-200'}`}>
+                <div className="flex items-center gap-2.5">
+                  <BeadThumb matId={active.mat} size={active.size} px={2.8} box={40} />
+                  <div className="min-w-0 flex-1 text-[12.5px] leading-snug">
+                    {rec.count > 0 ? (
+                      <><b>{sz.status === 'short' ? 'Add' : 'Remove'} ≈ {rec.count} × {active.size}mm</b> {MAT[active.mat].name}<div className="text-[11.5px] text-slate-500">{sz.status === 'short' ? 'Need' : 'Over by'} {fmtMm(Math.abs(sz.diff))} mm · {fmtMm(activeLen)} mm each → ends {rec.after >= 0 ? '+' : '−'}{fmtMm(Math.abs(rec.after))} mm</div></>
+                    ) : (
+                      <><b>Off by {fmtMm(Math.abs(sz.diff))} mm</b><div className="text-[11.5px] text-slate-500">Less than half a {active.size}mm bead — try a smaller size below, a spacer, or raise the tolerance.</div></>
+                    )}
+                  </div>
+                </div>
+                {rec.count > 0 && (
+                  <button type="button" onClick={applyFix} disabled={sz.status === 'long' && matching.length < rec.count}
+                    className="mt-2.5 w-full rounded-lg bg-slate-900 py-1.5 text-[12px] font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300">
+                    {sz.status === 'short' ? `Add ${rec.count} bead${rec.count > 1 ? 's' : ''}` : matching.length >= rec.count ? `Remove ${rec.count} bead${rec.count > 1 ? 's' : ''}` : `Only ${matching.length} of this bead in design — select another`}
+                  </button>
+                )}
+                <div className="mt-2.5 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Or with round beads</div>
+                <div className="mt-1 grid grid-cols-5 gap-1 text-center">
+                  {SIZES.map(s => { const r = recommend(sz.diff, s, sz.status); const ok = Math.abs(r.after) <= sz.tol; return (
+                    <div key={s} className={`rounded-md bg-white px-1 py-1 ring-1 ${ok ? 'ring-emerald-300' : 'ring-slate-200'}`} title={`ends ${r.after >= 0 ? '+' : '−'}${fmtMm(Math.abs(r.after))} mm`}>
+                      <div className="text-[13px] font-bold tabular-nums">{sz.status === 'short' ? '+' : '−'}{r.count}</div>
+                      <div className="text-[10px] text-slate-400">{s}mm</div>
+                      <div className={`text-[9.5px] tabular-nums ${ok ? 'text-emerald-600' : 'text-slate-400'}`}>{r.after >= 0 ? '+' : '−'}{fmtMm(Math.abs(r.after))}</div>
+                    </div>); })}
+                </div>
+              </div>
+            )}
+            {sz.status === 'exact' && <p className="mt-3 rounded-xl bg-emerald-50/70 p-3 text-[12px] leading-snug text-emerald-700 ring-1 ring-emerald-200">Within ±{fmtMm(sz.tol)} mm of the target — this will fit as planned.</p>}
+          </Card>
+
+          {/* bill of materials */}
+          <Card title="Bead list" right={<span className="text-[11px] text-slate-400">{bom.length} types</span>}>
+            {bom.length ? (
+              <ul className="space-y-1.5">
+                {bom.map(e => (
+                  <li key={e.mat + e.size} className="flex items-center gap-2 text-[12px]">
+                    <BeadThumb matId={e.mat} size={e.size} px={2.2} box={28} />
+                    <span className="min-w-0 flex-1 truncate text-slate-700">{MAT[e.mat].name} <span className="text-slate-400">{e.size}mm</span></span>
+                    <span className="tabular-nums font-semibold text-slate-700">×{e.n}</span>
+                    <span className="w-14 text-right tabular-nums text-slate-400">{fmtMm(e.len)} mm</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-[12px] text-slate-400">No beads yet.</p>}
+          </Card>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
