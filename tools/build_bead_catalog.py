@@ -17,8 +17,9 @@ same scale. The script measures each bead's visible pixels, converts them to
 millimetres with PX_PER_MM, picks an average colour and writes catalog.js.
 
 Hand edits survive a re-run: if catalog.js already exists, the fields `name`,
-`mm`, `kind`, `anchor`, `alongMm` and `tags` of each entry (matched by `file`)
-are kept, as is the top-level `pxPerMm`.
+`kind`, `anchor`, `alongMm` and `tags` of each entry (matched by `file`) are
+kept, as is the top-level `pxPerMm`. `mm` is kept only if it was edited by hand;
+otherwise it is re-measured, so changing `pxPerMm` rescales every bead.
 """
 import hashlib
 import json
@@ -35,7 +36,7 @@ ROOT = os.path.join("assets", "beads")
 OUT = os.path.join(ROOT, "catalog.js")
 PX_PER_MM = 7.5          # default photo scale: a 60 px gem = 8 mm
 ALPHA_MIN = 20           # alpha above this counts as part of the bead
-KEEP = ("name", "mm", "kind", "anchor", "alongMm", "tags")
+KEEP = ("name", "kind", "anchor", "alongMm", "tags")
 
 CATEGORY_LABEL = {"gems": "Gems", "pearls": "Pearls", "spacers": "Spacers",
                   "charms": "Charms", "bails": "Bails", "roundglass": "Round Glass"}
@@ -60,7 +61,14 @@ def load_existing():
     except json.JSONDecodeError:
         print("! catalog.js is not plain JSON any more; hand edits will not be kept")
         return {}, None
-    return {b["file"]: b for b in data.get("beads", [])}, data.get("pxPerMm")
+    old_px = data.get("pxPerMm") or PX_PER_MM
+    beads = {}
+    for b in data.get("beads", []):
+        box = b.get("box") or [0, 0, 0, 0]
+        measured = b.get("autoMm", round(max(box[2], box[3]) / old_px * 2) / 2)
+        b["_mmEdited"] = "mm" in b and abs(b["mm"] - measured) > 1e-6
+        beads[b["file"]] = b
+    return beads, data.get("pxPerMm")
 
 
 def title(stem):
@@ -142,6 +150,7 @@ def main():
                 "box": info["box"],
                 "anchor": anchor,
                 "mm": round(max(w_mm, h_mm) * 2) / 2,
+                "autoMm": round(max(w_mm, h_mm) * 2) / 2,   # measured size; lets re-runs spot hand-edited mm
                 "tags": COLOUR_TAGS.get(colour_dir, []),
             }
             if kind == "dangle":
@@ -149,6 +158,8 @@ def main():
             old = existing.get(rel)
             if old:
                 entry.update({k: old[k] for k in KEEP if k in old})
+                if old.get("_mmEdited"):
+                    entry["mm"] = old["mm"]
             beads.append(entry)
 
     names = {}

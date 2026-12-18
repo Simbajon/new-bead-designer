@@ -8,7 +8,7 @@
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js"></script>
-<!-- Your own bead photos (assets/ is git-ignored, so this only loads on your computer). Build it with tools/build_bead_catalog.py -->
+<!-- The bead list: built from assets/beads/ by tools/build_bead_catalog.py -->
 <script src="assets/beads/catalog.js"></script>
 <style>
   html, body, #root { height: 100%; }
@@ -35,56 +35,8 @@
 const { useState, useMemo, useRef, useEffect, useCallback } = React;
 
 /* =========================================================================
-   1. CATALOG, SHAPES & CONSTANTS
+   1. CATALOG (your bead photos, from assets/beads/catalog.js) & CONSTANTS
    ========================================================================= */
-
-// along  = strung length along the cord, as a multiple of the nominal size (mm)
-// across = width perpendicular to the cord, as a multiple of the nominal size
-const SHAPES = {
-  round:    { label: 'Round',       along: 1.0, across: 1.0 },
-  faceted:  { label: 'Faceted',     along: 1.0, across: 1.0 },
-  cube:     { label: 'Cube',        along: 1.0, across: 1.0 },
-  rondelle: { label: 'Rondelle',    along: 0.6, across: 1.0 },
-  heishi:   { label: 'Heishi disc', along: 0.3, across: 1.0 },
-  rice:     { label: 'Rice / oval', along: 1.5, across: 1.0 },
-};
-
-const SAMPLE_CATALOG = [
-  // Gemstones
-  { id: 'rose',      name: 'Rose Quartz',     color: '#f4b3c2', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['blush', 'pastel'] },
-  { id: 'amethyst',  name: 'Amethyst',        color: '#9466c4', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['jewel'] },
-  { id: 'lapis',     name: 'Lapis Lazuli',    color: '#28479a', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['ocean', 'jewel'], texture: 'fleck' },
-  { id: 'turq',      name: 'Turquoise',       color: '#3db5ad', finish: 'matte',    shape: 'round',    size: 6,  group: 'Gemstones', tags: ['ocean'], texture: 'vein' },
-  { id: 'mint',      name: 'Amazonite',       color: '#93d3bd', finish: 'matte',    shape: 'round',    size: 8,  group: 'Gemstones', tags: ['ocean', 'pastel'] },
-  { id: 'jade',      name: 'Jade',            color: '#4f9e6c', finish: 'glossy',   shape: 'round',    size: 10, group: 'Gemstones', tags: ['earth'] },
-  { id: 'carnelian', name: 'Carnelian',       color: '#df6236', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['sunset', 'earth'] },
-  { id: 'tiger',     name: "Tiger's Eye",     color: '#a5652a', finish: 'glossy',   shape: 'round',    size: 10, group: 'Gemstones', tags: ['earth'], texture: 'band' },
-  { id: 'peach',     name: 'Peach Moonstone', color: '#f5c4a2', finish: 'glossy',   shape: 'round',    size: 6,  group: 'Gemstones', tags: ['blush', 'sunset', 'pastel'] },
-  { id: 'onyx',      name: 'Black Onyx',      color: '#1e1e24', finish: 'glossy',   shape: 'round',    size: 8,  group: 'Gemstones', tags: ['mono'] },
-  { id: 'lava',      name: 'Lava Stone',      color: '#4a4a50', finish: 'matte',    shape: 'round',    size: 10, group: 'Gemstones', tags: ['mono', 'earth'], texture: 'speckle' },
-  { id: 'howlite',   name: 'White Howlite',   color: '#ebe8e1', finish: 'matte',    shape: 'round',    size: 8,  group: 'Gemstones', tags: ['mono', 'pastel'], texture: 'vein' },
-  { id: 'coral',     name: 'Red Coral',       color: '#d6404d', finish: 'matte',    shape: 'rice',     size: 6,  group: 'Gemstones', tags: ['sunset'] },
-  // Crystal & glass
-  { id: 'aqua',      name: 'Aquamarine',      color: '#9bd5e6', finish: 'crystal',  shape: 'faceted',  size: 6,  group: 'Crystal & Glass', tags: ['ocean', 'pastel'] },
-  { id: 'citrine',   name: 'Citrine',         color: '#f0bd45', finish: 'crystal',  shape: 'faceted',  size: 8,  group: 'Crystal & Glass', tags: ['sunset'] },
-  { id: 'smoky',     name: 'Smoky Quartz',    color: '#7a6152', finish: 'crystal',  shape: 'faceted',  size: 10, group: 'Crystal & Glass', tags: ['earth', 'mono'] },
-  { id: 'moon',      name: 'Moonstone',       color: '#dbe3ef', finish: 'crystal',  shape: 'round',    size: 6,  group: 'Crystal & Glass', tags: ['blush', 'pastel'] },
-  { id: 'sapphire',  name: 'Sapphire Glass',  color: '#2b5ed1', finish: 'crystal',  shape: 'faceted',  size: 4,  group: 'Crystal & Glass', tags: ['ocean', 'jewel'] },
-  { id: 'ruby',      name: 'Ruby Glass',      color: '#b0123a', finish: 'crystal',  shape: 'faceted',  size: 6,  group: 'Crystal & Glass', tags: ['jewel', 'sunset'] },
-  // Pearls
-  { id: 'pearl',     name: 'Freshwater Pearl',color: '#f6eee4', finish: 'pearl',    shape: 'rice',     size: 6,  group: 'Pearls', tags: ['blush', 'pastel'] },
-  { id: 'pearl-r',   name: 'Round Pearl',     color: '#f2ebe6', finish: 'pearl',    shape: 'round',    size: 4,  group: 'Pearls', tags: ['blush', 'mono'] },
-  // Metal & spacers
-  { id: 'hematite',  name: 'Hematite Cube',   color: '#5a5e66', finish: 'metallic', shape: 'cube',     size: 4,  group: 'Metal & Spacers', tags: ['mono'] },
-  { id: 'gold-r',    name: 'Gold Rondelle',   color: '#d2a43a', finish: 'metallic', shape: 'rondelle', size: 6,  group: 'Metal & Spacers', tags: [], spacer: true },
-  { id: 'gold-h',    name: 'Gold Heishi',     color: '#d6ab43', finish: 'metallic', shape: 'heishi',   size: 6,  group: 'Metal & Spacers', tags: [], spacer: true },
-  { id: 'silver-h',  name: 'Silver Heishi',   color: '#c2c6ce', finish: 'metallic', shape: 'heishi',   size: 6,  group: 'Metal & Spacers', tags: [], spacer: true },
-  { id: 'silver-c',  name: 'Silver Cube',     color: '#c8cbd2', finish: 'metallic', shape: 'cube',     size: 4,  group: 'Metal & Spacers', tags: [], spacer: true },
-];
-SAMPLE_CATALOG.forEach(m => { m.sample = true; });
-const SAMPLE_GROUPS = ['Gemstones', 'Crystal & Glass', 'Pearls', 'Metal & Spacers'];
-
-// ---- Your own bead photos, from assets/beads/catalog.js (when present) ----
 const USER_ASSETS = (window.BEADLY_ASSETS && Array.isArray(window.BEADLY_ASSETS.beads)) ? window.BEADLY_ASSETS : null;
 const USER_CATALOG = USER_ASSETS ? USER_ASSETS.beads.filter(b => b && b.file && Array.isArray(b.box) && b.mm > 0).map(b => {
   const [bx, by, bw, bh] = b.box;
@@ -92,9 +44,9 @@ const USER_CATALOG = USER_ASSETS ? USER_ASSETS.beads.filter(b => b && b.file && 
   const dangle = b.kind === 'dangle';
   return {
     id: 'u-' + b.file.toLowerCase().replace(/\.png$/, '').replace(/[^a-z0-9]+/g, '-'),
-    name: b.name, color: b.color || '#999999', finish: 'photo', shape: 'photo', size: +b.mm,
+    name: b.name, color: b.color || '#999999', size: +b.mm,
     group: b.category || 'My beads', colorGroup: b.colorGroup || '', tags: b.tags || [],
-    spacer: !!b.spacer || b.category === 'Spacers', photo: true, dangle,
+    spacer: !!b.spacer || b.category === 'Spacers', dangle,
     url: (USER_ASSETS.base || 'assets/beads/') + b.file.split('/').map(encodeURIComponent).join('/'),
     box: b.box, img: b.img || [300, 300], anchor: b.anchor || (dangle ? [0.5, 0.04] : [0.5, 0.5]),
     // strung length & thickness as multiples of the bead's size (its longest side in mm)
@@ -106,12 +58,12 @@ const USER_CATALOG = USER_ASSETS ? USER_ASSETS.beads.filter(b => b && b.file && 
 const GROUP_ORDER = ['Gems', 'Pearls', 'Round Glass', 'Spacers', 'Charms', 'Bails'];
 const USER_GROUPS = [...new Set(USER_CATALOG.map(m => m.group))].sort((a, b) => ((GROUP_ORDER.indexOf(a) + 1) || 99) - ((GROUP_ORDER.indexOf(b) + 1) || 99));
 const HAS_USER = USER_CATALOG.length > 0;
-const CATALOG = [...USER_CATALOG, ...SAMPLE_CATALOG];
+const CATALOG = USER_CATALOG;
 const MAT = Object.fromEntries(CATALOG.map(m => [m.id, m]));
-const alongF  = m => m.alongF  ?? SHAPES[m.shape].along;
-const acrossF = m => m.acrossF ?? SHAPES[m.shape].across;
-const outF    = m => m.outF    ?? SHAPES[m.shape].across / 2;
-const typeLabel = m => m.photo ? (m.dangle ? (m.group === 'Bails' ? 'Bail' : 'Charm') : (m.group || '').replace(/s$/, '')) : SHAPES[m.shape].label;
+const alongF  = m => m.alongF;
+const acrossF = m => m.acrossF;
+const outF    = m => m.outF;
+const typeLabel = m => (m.dangle ? (m.group === 'Bails' ? 'Bail' : 'Charm') : (m.group || '').replace(/s$/, ''));
 const SIZES = [4, 6, 8, 10, 12];
 
 const PALETTES = [
@@ -151,10 +103,6 @@ const GRID_MM = 5;
    ========================================================================= */
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function hexToRgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
-function rgbToHex(a) { return '#' + a.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join(''); }
-function mix(a, b, t) { const A = hexToRgb(a), B = hexToRgb(b); return rgbToHex(A.map((v, i) => v + (B[i] - v) * t)); }
-const lighten = (c, t) => mix(c, '#ffffff', t);
-const darken  = (c, t) => mix(c, '#000000', t);
 function luminance(c) { const [r, g, b] = hexToRgb(c); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; }
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -232,20 +180,20 @@ function gapPoint(lo, index) {
    4. SMART SUGGESTIONS
    ========================================================================= */
 function getPool(palette, rng) {
-  const stones = HAS_USER ? USER_CATALOG.filter(m => !m.spacer && !m.dangle && (m.group === 'Gems' || m.group === 'Pearls')) : SAMPLE_CATALOG.filter(m => !m.spacer);
+  const main = CATALOG.filter(m => !m.spacer && !m.dangle && (m.group === 'Gems' || m.group === 'Pearls'));
+  const stones = main.length ? main : CATALOG.filter(m => !m.dangle).length ? CATALOG.filter(m => !m.dangle) : CATALOG;
   let pool = palette === 'auto' ? shuffle(rng, stones).slice(0, 5) : stones.filter(m => m.tags.includes(palette));
   if (pool.length < 3) pool = [...pool, ...shuffle(rng, stones.filter(m => !pool.includes(m))).slice(0, 3 - pool.length)];
   return shuffle(rng, pool);
 }
 const spacerFor = p => {
   const metal = ['ocean', 'mono', 'pastel', 'jewel'].includes(p) ? 'silver' : 'gold';
-  if (HAS_USER) {
-    const own = USER_CATALOG.filter(m => m.spacer && m.tags.includes(metal)).sort((a, b) => a.size * alongF(a) - b.size * alongF(b));
-    if (own.length) return own[0].id;
-  }
-  return metal === 'silver' ? 'silver-h' : 'gold-h';
+  const bySize = list => list.sort((a, b) => a.size * alongF(a) - b.size * alongF(b));
+  const own = bySize(CATALOG.filter(m => m.spacer && m.tags.includes(metal)));
+  const any = bySize(CATALOG.filter(m => m.spacer));
+  return (own[0] || any[0] || null)?.id || null;   // null: no spacers, layouts go without
 };
-const charmsFor = p => USER_CATALOG.filter(m => m.dangle && m.group === 'Charms' && m.tags.includes(['ocean', 'mono', 'pastel', 'jewel'].includes(p) ? 'silver' : 'gold'));
+const charmsFor = p => CATALOG.filter(m => m.dangle && m.group === 'Charms' && m.tags.includes(['ocean', 'mono', 'pastel', 'jewel'].includes(p) ? 'silver' : 'gold'));
 const pickAt = (arr, i) => arr[i % arr.length];
 
 const GENERATORS = [
@@ -329,71 +277,8 @@ function fitSequence(seq, requiredMm) {
 }
 
 /* =========================================================================
-   5. SVG BEAD RENDERING (realistic shading)
+   5. BEAD RENDERING (your photos, drawn at real size)
    ========================================================================= */
-function gradStops(m) {
-  const c = m.color;
-  switch (m.finish) {
-    case 'metallic': return [[0, lighten(c, .85), 1], [.25, lighten(c, .35), 1], [.55, c, 1], [.82, darken(c, .42), 1], [.93, lighten(c, .12), 1], [1, darken(c, .55), 1]];
-    case 'pearl':    return [[0, '#ffffff', 1], [.3, lighten(c, .25), 1], [.62, c, 1], [.84, mix(c, '#cfa9bd', .55), 1], [1, darken(c, .45), 1]];
-    case 'crystal':  return [[0, lighten(c, .78), .97], [.45, lighten(c, .12), .8], [.8, c, .86], [1, darken(c, .45), .96]];
-    case 'matte':    return [[0, lighten(c, .22), 1], [.55, c, 1], [1, darken(c, .4), 1]];
-    default:         return [[0, lighten(c, .55), 1], [.3, lighten(c, .14), 1], [.7, c, 1], [1, darken(c, .5), 1]];
-  }
-}
-function BeadDefs() {
-  return (
-    <svg id="bead-defs" width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
-      <defs>
-        <radialGradient id="spec" cx=".5" cy=".5" r=".5">
-          <stop offset="0" stopColor="#fff" stopOpacity="1" />
-          <stop offset=".55" stopColor="#fff" stopOpacity=".55" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id="beadShadow" cx=".5" cy=".5" r=".5">
-          <stop offset="0" stopColor="#1e1b2e" stopOpacity=".38" />
-          <stop offset=".6" stopColor="#1e1b2e" stopOpacity=".18" />
-          <stop offset="1" stopColor="#1e1b2e" stopOpacity="0" />
-        </radialGradient>
-        {SAMPLE_CATALOG.map(m => {
-          const st = gradStops(m);
-          return (
-            <React.Fragment key={m.id}>
-              <radialGradient id={`g-${m.id}`} cx=".5" cy=".5" r=".55" fx=".34" fy=".3">
-                {st.map(([o, col, op], i) => <stop key={i} offset={o} stopColor={col} stopOpacity={op} />)}
-              </radialGradient>
-              <radialGradient id={`gc-${m.id}`} cx=".5" cy=".5" r=".58" fx=".42" fy=".38">
-                {st.map(([o, col, op], i) => <stop key={i} offset={o} stopColor={col} stopOpacity={op} />)}
-              </radialGradient>
-              <linearGradient id={`gl-${m.id}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor={lighten(m.color, .7)} />
-                <stop offset=".35" stopColor={m.color} />
-                <stop offset=".75" stopColor={darken(m.color, .35)} />
-                <stop offset="1" stopColor={lighten(m.color, .1)} />
-              </linearGradient>
-            </React.Fragment>
-          );
-        })}
-      </defs>
-    </svg>
-  );
-}
-
-// Facet triangles of a unit circle (brilliant-ish cut seen from the side)
-const FACETS = (() => {
-  const n = 8, out = [];
-  const P = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
-  for (let i = 0; i < n; i++) {
-    const a0 = (i / n) * 2 * Math.PI - Math.PI / 8, a1 = ((i + 1) / n) * 2 * Math.PI - Math.PI / 8;
-    const I0 = P(.5, a0), I1 = P(.5, a1), O0 = P(.99, (a0 + a1) / 2), O1 = P(.99, a1 + Math.PI / n);
-    out.push({ pts: [I0, I1, O0], k: i % 2 });
-    out.push({ pts: [I1, O0, O1], k: (i + 1) % 2 });
-  }
-  const table = Array.from({ length: n }, (_, i) => P(.5, (i / n) * 2 * Math.PI - Math.PI / 8));
-  return { tris: out, table };
-})();
-const ptsToPath = (pts, k) => 'M' + pts.map(([x, y]) => `${(x * k).toFixed(2)},${(y * k).toFixed(2)}`).join('L') + 'Z';
-
 const PHOTO_SHADOW = { filter: 'drop-shadow(0.8px 1.6px 1.2px rgba(30,27,46,.32))' };
 function PhotoBead({ m, size, scale, rot, hang, selected, centered, lifted }) {
   const [bx, by, bw, bh] = m.box;
@@ -413,66 +298,15 @@ function PhotoBead({ m, size, scale, rot, hang, selected, centered, lifted }) {
   );
 }
 
-const Bead = React.memo(function Bead({ matId, size, scale, rot = 0, hang = 0, seedKey = '', selected = false, lifted = false, centered = false }) {
+const Bead = React.memo(function Bead({ matId, size, scale, rot = 0, hang = 0, selected = false, lifted = false, centered = false }) {
   const m = MAT[matId]; if (!m) return null;
-  if (m.photo) return <PhotoBead m={m} size={size} scale={scale} rot={rot} hang={hang} selected={selected} lifted={lifted} centered={centered} />;
-  const sh = SHAPES[m.shape];
-  const d = size * scale, w = d * sh.along, h = d * sh.across;
-  const mn = Math.min(w, h) / 2, R = Math.max(w, h) / 2;
-  const isRound = m.shape === 'round' || m.shape === 'faceted';
-  const r = isRound ? 0 : rot;
-  const specOp = { glossy: .85, crystal: .95, metallic: .9, pearl: .7, matte: .25 }[m.finish];
-
-  let body;
-  if (isRound) body = <circle r={d / 2} fill={`url(#g-${m.id})`} />;
-  else if (m.shape === 'cube') body = <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={Math.min(w, h) * .2} fill={`url(#gc-${m.id})`} />;
-  else if (m.shape === 'heishi') body = <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={w * .45} fill={`url(#gl-${m.id})`} />;
-  else body = <ellipse rx={w / 2} ry={h / 2} fill={`url(#gc-${m.id})`} />;
-
-  // Stone textures (deterministic per bead)
-  let texture = null;
-  if (isRound && m.texture && d > 9) {
-    const rng = mulberry32(hashStr(seedKey + m.id));
-    const rr = d / 2;
-    const rp = () => { const a = rng() * 2 * Math.PI, q = Math.sqrt(rng()) * .68 * rr; return [q * Math.cos(a), q * Math.sin(a)]; };
-    if (m.texture === 'fleck') texture = Array.from({ length: 6 }, (_, i) => { const [x, y] = rp(); return <circle key={i} cx={x} cy={y} r={rr * (.04 + rng() * .04)} fill="#f0cf6a" opacity=".9" />; });
-    if (m.texture === 'speckle') texture = Array.from({ length: 12 }, (_, i) => { const [x, y] = rp(); return <circle key={i} cx={x} cy={y} r={rr * (.05 + rng() * .07)} fill={i % 3 ? '#262629' : '#6d6d73'} opacity=".7" />; });
-    if (m.texture === 'vein') texture = Array.from({ length: 2 }, (_, i) => { const [x1, y1] = rp(), [x2, y2] = rp(), [qx, qy] = rp(); return <path key={i} d={`M${x1},${y1} Q${qx},${qy} ${x2},${y2}`} stroke={darken(m.color, .5)} strokeOpacity=".45" strokeWidth={Math.max(.6, rr * .05)} fill="none" strokeLinecap="round" />; });
-    if (m.texture === 'band') { const a = rng() * 180; texture = <g transform={`rotate(${a})`}><ellipse rx={rr * .82} ry={rr * .2} fill={lighten(m.color, .5)} opacity=".35" /><ellipse cy={rr * .38} rx={rr * .7} ry={rr * .1} fill={darken(m.color, .35)} opacity=".35" /></g>; }
-  }
-
-  return (
-    <g>
-      <g transform={`translate(${d * (lifted ? .14 : .07)},${d * (lifted ? .2 : .11)}) rotate(${r})`}>
-        <ellipse rx={(w / 2) * 1.12} ry={(h / 2) * 1.12} fill="url(#beadShadow)" />
-      </g>
-      <g transform={`rotate(${r})`}>
-        {body}
-        {m.shape === 'faceted' && (
-          <g>
-            {FACETS.tris.map((t, i) => <path key={i} d={ptsToPath(t.pts, d / 2)} fill={t.k ? '#fff' : '#000'} fillOpacity={t.k ? .16 : .1} stroke="#fff" strokeOpacity=".22" strokeWidth=".5" />)}
-            <path d={ptsToPath(FACETS.table, d / 2)} fill="#fff" fillOpacity=".12" stroke="#fff" strokeOpacity=".3" strokeWidth=".5" />
-          </g>
-        )}
-        {texture}
-        {m.shape === 'rondelle' && <ellipse rx={w * .18} ry={h * .42} fill="none" stroke={lighten(m.color, .6)} strokeOpacity=".45" strokeWidth={Math.max(.5, w * .05)} />}
-      </g>
-      {/* light source is fixed top-left, so highlights are not rotated */}
-      <ellipse cx={-mn * .33} cy={-mn * .38} rx={mn * .42} ry={mn * .26} transform={`rotate(-32 ${-mn * .33} ${-mn * .38})`} fill="url(#spec)" opacity={specOp} />
-      <ellipse cx={mn * .32} cy={mn * .44} rx={mn * .3} ry={mn * .1} transform={`rotate(-32 ${mn * .32} ${mn * .44})`} fill="#fff" opacity={m.finish === 'crystal' ? .35 : m.finish === 'matte' ? .05 : .13} />
-      <circle r={Math.max(R, 9)} fill="transparent" />
-      {selected && <circle r={R + 4} fill="none" stroke="#7c3aed" strokeWidth="2" strokeDasharray="4 3" />}
-    </g>
-  );
+  return <PhotoBead m={m} size={size} scale={scale} rot={rot} hang={hang} selected={selected} lifted={lifted} centered={centered} />;
 });
-
 function BeadThumb({ matId, size, px = 3.2, box = 44 }) {
-  const m = MAT[matId];
-  const longest = m ? size * (m.photo ? 1 : Math.max(SHAPES[m.shape].along, SHAPES[m.shape].across)) : size;
-  const fit = Math.min(px, (box - 6) / Math.max(longest, 1));
+  const fit = Math.min(px, (box - 6) / Math.max(size, 1));
   return (
     <svg width={box} height={box} viewBox={`${-box / 2} ${-box / 2} ${box} ${box}`}>
-      <Bead matId={matId} size={size} scale={fit} seedKey="thumb" centered />
+      <Bead matId={matId} size={size} scale={fit} centered />
     </svg>
   );
 }
@@ -486,12 +320,7 @@ const MiniPreview = React.memo(function MiniPreview({ items, targetMm, claspMm }
       <circle cx={CX} cy={CY} r={lo.targetRPx} fill="none" stroke="#c4b5fd" strokeWidth="4" strokeDasharray="10 10" />
       <circle cx={CX} cy={CY} r={lo.rPx} fill="none" stroke="#cdbb9c" strokeWidth="4" />
       {lo.pos.map((p, i) => {
-        const m = MAT[beads[i].mat];
-        if (m.photo) return <g key={i} transform={`translate(${p.x},${p.y})`}><Bead matId={m.id} size={beads[i].size} scale={lo.scale} rot={p.rot} hang={180} /></g>;
-        const sh = SHAPES[m.shape], d = beads[i].size * lo.scale;
-        return (m.shape === 'round' || m.shape === 'faceted')
-          ? <circle key={i} cx={p.x} cy={p.y} r={d / 2} fill={`url(#g-${m.id})`} />
-          : <ellipse key={i} rx={(d * sh.along) / 2} ry={(d * sh.across) / 2} transform={`translate(${p.x},${p.y}) rotate(${p.rot})`} fill={m.shape === 'heishi' ? `url(#gl-${m.id})` : `url(#gc-${m.id})`} />;
+        return <g key={i} transform={`translate(${p.x},${p.y})`}><Bead matId={beads[i].mat} size={beads[i].size} scale={lo.scale} rot={p.rot} hang={180} /></g>;
       })}
     </svg>
   );
@@ -620,15 +449,15 @@ const DEFAULT_SETTINGS = { product: 'bracelet', wristCm: 16, ease: 'comfort', ne
 // With your own beads every bead keeps its real (photographed) size
 function buildSeq(g, { palette, size, rng }) {
   const pool = getPool(palette, rng);
-  const raw = g.build({ pool, spacer: spacerFor(palette), size, rng, natural: HAS_USER, charms: HAS_USER ? charmsFor(palette) : [] });
-  const seq = HAS_USER ? n => raw(n).map(it => ({ mat: it.mat, size: MAT[it.mat].size })) : raw;
+  const raw = g.build({ pool, spacer: spacerFor(palette), size, rng, natural: true, charms: charmsFor(palette) });
+  const seq = n => raw(n).filter(it => it.mat).map(it => ({ mat: it.mat, size: MAT[it.mat].size }));
   return { seq, pool };
 }
 function initialDesign(settings) {
   const sz = sizing([], settings);
   const rng = mulberry32(7);
-  const seq = HAS_USER ? buildSeq(GENERATORS[0], { palette: 'blush', size: 8, rng }).seq
-    : GENERATORS[0].build({ pool: [MAT.rose, MAT.moon, MAT.amethyst], spacer: 'gold-h', size: 8, rng });
+  if (!HAS_USER) return [];
+  const seq = buildSeq(GENERATORS[0], { palette: 'blush', size: 8, rng }).seq;
   return fitSequence(seq, sz.requiredMm).arr.map(it => makeBead(it.mat, it.size));
 }
 function loadSaved() {
@@ -645,13 +474,11 @@ function App() {
   const [view, setView] = useState(saved?.view || 'circular');
   const [grid, setGrid] = useState(false);
   const [activeSize, setActiveSize] = useState('preset');
-  const [lastMat, setLastMat] = useState(() => (USER_CATALOG.find(m => m.group === 'Gems') || USER_CATALOG[0] || MAT.rose).id);
+  const [lastMat, setLastMat] = useState(() => (CATALOG.find(m => m.group === 'Gems') || CATALOG[0]).id);
   const [colorFilter, setColorFilter] = useState('all');
-  const [showSamples, setShowSamples] = useState(!HAS_USER);
   const [leftTab, setLeftTab] = useState('beads');
   const [palette, setPalette] = useState('blush');
   const [seed, setSeed] = useState(1);
-  const [genSize, setGenSize] = useState(8);
   const [query, setQuery] = useState('');
   const [dragUid, setDragUid] = useState(null);
   const [dragPt, setDragPt] = useState(null);
@@ -830,8 +657,8 @@ function App() {
   const suggestions = useMemo(() => {
     const items = GENERATORS.map((g, gi) => {
       const rng = mulberry32(seed * 1009 + gi * 7919 + hashStr(palette));
-      const { seq, pool } = buildSeq(g, { palette, size: genSize, rng });
-      const refSize = HAS_USER ? pool.reduce((a, m) => a + m.size * acrossF(m), 0) / pool.length : genSize;
+      const { seq, pool } = buildSeq(g, { palette, size: 8, rng });
+      const refSize = pool.reduce((a, m) => a + m.size * acrossF(m), 0) / pool.length;
       const easeMm = settings.product === 'bracelet' ? (settings.ease === 'auto' ? 0.75 * Math.PI * refSize : EASES[settings.ease].cm * 10) : 0;
       const target = sz.baseMm + easeMm;
       const best = fitSequence(seq, target - sz.claspMm);
@@ -839,7 +666,7 @@ function App() {
       return { ...g, items: best.arr, length: best.L, target, status: Math.abs(diff) <= sz.tol ? 'exact' : diff < 0 ? 'short' : 'long', diff };
     });
     return items;
-  }, [seed, palette, genSize, sz.baseMm, sz.claspMm, sz.tol, settings.product, settings.ease]);
+  }, [seed, palette, sz.baseMm, sz.claspMm, sz.tol, settings.product, settings.ease]);
 
   const applySuggestion = sg => {
     hist.commit(sg.items.map(it => makeBead(it.mat, it.size)));
@@ -852,7 +679,7 @@ function App() {
   const commonStrung = (() => { const c = new Map(); beads.forEach(b => { if (!MAT[b.mat].dangle) { const k = b.mat + '|' + b.size; c.set(k, (c.get(k) || 0) + 1); } }); const top = [...c.entries()].sort((a, b) => b[1] - a[1])[0]; return top ? { mat: top[0].split('|')[0], size: +top[0].split('|')[1] } : null; })();
   const active = selBead && !MAT[selBead.mat].dangle ? { mat: selBead.mat, size: selBead.size, from: 'selected' }
     : (sz.status === 'long' || MAT[lastMat].dangle) && commonStrung ? { ...commonStrung, from: 'design' }
-    : { mat: MAT[lastMat].dangle ? (USER_CATALOG.find(m => !m.dangle) || MAT.rose).id : lastMat, size: MAT[lastMat].dangle ? (USER_CATALOG.find(m => !m.dangle) || MAT.rose).size : sizeFor(lastMat), from: 'sidebar' };
+    : (() => { const m = MAT[lastMat].dangle ? (CATALOG.find(q => !q.dangle) || MAT[lastMat]) : MAT[lastMat]; return { mat: m.id, size: m.id === lastMat ? sizeFor(lastMat) : m.size, from: 'sidebar' }; })();
   const activeLen = active.size * alongF(MAT[active.mat]);
   const rec = recommend(sz.diff, activeLen, sz.status);
   const matching = beads.filter(b => b.mat === active.mat && b.size === active.size);
@@ -869,12 +696,26 @@ function App() {
   };
 
   /* ---------------- export ---------------- */
-  const exportSVG = () => {
+  // Bead photos are embedded in the file so the exported picture works anywhere
+  const embedImages = async svg => {
+    const cache = {};
+    for (const el of svg.querySelectorAll('image')) {
+      const href = el.getAttribute('href'); if (!href || href.startsWith('data:')) continue;
+      if (!(href in cache)) {
+        const abs = new URL(href, location.href).href;
+        try {
+          const blob = await (await fetch(abs)).blob();
+          cache[href] = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+        } catch (e) { cache[href] = abs; }   // opened from disk: browsers block reading files, so link instead
+      }
+      el.setAttribute('href', cache[href]);
+    }
+  };
+  const exportSVG = async () => {
     const svg = svgRef.current.cloneNode(true);
+    await embedImages(svg);
     svg.querySelectorAll('[data-ui]').forEach(n => n.remove());
     svg.querySelectorAll('[data-x]').forEach(n => { n.setAttribute('transform', `translate(${n.getAttribute('data-x')},${n.getAttribute('data-y')})`); n.removeAttribute('style'); n.removeAttribute('class'); });
-    const defs = document.querySelector('#bead-defs defs').cloneNode(true);
-    svg.insertBefore(defs, svg.firstChild);
     svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     svg.setAttribute('width', VB_W); svg.setAttribute('height', VB_H);
     const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
@@ -892,8 +733,8 @@ function App() {
 
   const q = query.toLowerCase();
   const filtered = CATALOG.filter(m => (!q || m.name.toLowerCase().includes(q) || typeLabel(m).toLowerCase().includes(q) || (m.colorGroup || '').includes(q))
-    && (colorFilter === 'all' || m.sample || m.colorGroup === colorFilter));
-  const colorGroups = [...new Set(USER_CATALOG.map(m => m.colorGroup).filter(Boolean))].sort();
+    && (colorFilter === 'all' || m.colorGroup === colorFilter));
+  const colorGroups = [...new Set(CATALOG.map(m => m.colorGroup).filter(Boolean))].sort();
   const hangPx = beads.reduce((a, b) => (MAT[b.mat].dangle ? Math.max(a, b.size * outF(MAT[b.mat]) * layout.scale) : a), 0);
   const S = STATUS_STYLE[sz.status];
 
@@ -904,7 +745,6 @@ function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <BeadDefs />
 
       {/* ---------------- TOP TOOLBAR ---------------- */}
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
@@ -945,22 +785,22 @@ function App() {
               <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search beads or shapes…" className="mb-3 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] outline-none focus:border-violet-400 focus:bg-white" />
               <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Bead size</div>
               <div className="mb-3 flex flex-wrap gap-1">
-                <Chip active={activeSize === 'preset'} onClick={() => setActiveSize('preset')} title={HAS_USER ? "Use each bead's real photographed size" : "Use each bead's own preset size"}>{HAS_USER ? 'Actual' : 'Preset'}</Chip>
+                <Chip active={activeSize === 'preset'} onClick={() => setActiveSize('preset')} title="Use each bead's real photographed size">Actual</Chip>
                 {SIZES.map(s => <Chip key={s} active={activeSize === s} onClick={() => setActiveSize(s)}>{s}mm</Chip>)}
               </div>
               <p className="mb-3 rounded-lg bg-violet-50/70 px-2.5 py-2 text-[11.5px] leading-snug text-violet-700">Click a bead to add it after the selected bead, or drag it onto the canvas to drop it exactly where you want.</p>
-              {HAS_USER && colorGroups.length > 1 && (
+              {colorGroups.length > 1 && (
                 <div className="mb-3 flex flex-wrap gap-1">
                   <Chip active={colorFilter === 'all'} onClick={() => setColorFilter('all')}>All colours</Chip>
                   {colorGroups.map(c => <Chip key={c} active={colorFilter === c} onClick={() => setColorFilter(c)}><span className="capitalize">{c}</span></Chip>)}
                 </div>
               )}
-              {[...USER_GROUPS.map(g => ({ g, sample: false })), ...(showSamples ? SAMPLE_GROUPS.map(g => ({ g, sample: true })) : [])].map(({ g, sample }) => {
-                const items = filtered.filter(m => m.group === g && !!m.sample === sample);
+              {USER_GROUPS.map(g => {
+                const items = filtered.filter(m => m.group === g);
                 if (!items.length) return null;
                 return (
-                  <div key={(sample ? 's-' : 'u-') + g} className="mb-4">
-                    <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{sample && HAS_USER ? `Sample · ${g}` : g}<span className="ml-1 font-normal normal-case tracking-normal text-slate-300">{items.length}</span></div>
+                  <div key={g} className="mb-4">
+                    <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{g}<span className="ml-1 font-normal normal-case tracking-normal text-slate-300">{items.length}</span></div>
                     <div className="grid grid-cols-3 gap-1.5">
                       {items.map(m => {
                         const s = sizeFor(m.id);
@@ -973,7 +813,7 @@ function App() {
                             className={`group flex flex-col items-center rounded-lg border p-1.5 pb-1 transition hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-sm ${lastMat === m.id ? 'border-violet-300 bg-violet-50/40' : 'border-slate-100 bg-slate-50/60'}`}>
                             <BeadThumb matId={m.id} size={s} />
                             <span className="mt-0.5 w-full truncate text-center text-[10.5px] font-medium text-slate-600">{m.name}</span>
-                            <span className="text-[10px] text-slate-400">{fmtMm(s)}mm · {m.photo ? (m.colorGroup || typeLabel(m)) : SHAPES[m.shape].label.split(' ')[0]}</span>
+                            <span className="text-[10px] text-slate-400">{fmtMm(s)}mm · {m.colorGroup || typeLabel(m)}</span>
                           </button>
                         );
                       })}
@@ -981,23 +821,12 @@ function App() {
                   </div>
                 );
               })}
-              {HAS_USER && (
-                <button type="button" onClick={() => setShowSamples(v => !v)} className="mb-2 w-full rounded-lg border border-dashed border-slate-200 py-2 text-[12px] font-medium text-slate-500 hover:border-violet-300 hover:text-violet-700">
-                  {showSamples ? 'Hide sample beads' : 'Show illustrated sample beads'}
-                </button>
-              )}
-              {!HAS_USER && <p className="mt-1 rounded-lg bg-slate-50 px-2.5 py-2 text-[11px] leading-snug text-slate-500">These are illustrated sample beads. Your own bead photos load automatically when <code>assets/beads/catalog.js</code> sits next to this page — see <code>tools/build_bead_catalog.py</code>.</p>}
             </div>
           ) : (
             <div className="thin-scroll flex-1 overflow-y-auto p-3">
               <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Palette</div>
               <div className="mb-3 flex flex-wrap gap-1">{PALETTES.map(p => <Chip key={p.id} active={palette === p.id} onClick={() => setPalette(p.id)}>{p.label}</Chip>)}</div>
-              {HAS_USER ? (
-                <p className="mb-3 rounded-lg bg-violet-50/70 px-2.5 py-2 text-[11.5px] leading-snug text-violet-700">Built from your own gems, pearls, spacers and charms at their real sizes.</p>
-              ) : (<>
-                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Main bead size</div>
-                <div className="mb-3 flex flex-wrap gap-1">{SIZES.map(s => <Chip key={s} active={genSize === s} onClick={() => setGenSize(s)}>{s}mm</Chip>)}</div>
-              </>)}
+              <p className="mb-3 rounded-lg bg-violet-50/70 px-2.5 py-2 text-[11.5px] leading-snug text-violet-700">Built from your own gems, pearls, spacers and charms at their real sizes.</p>
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-[11.5px] text-slate-500">Sized for <b className="text-slate-700">{fmtCm(suggestions[0]?.target || sz.targetMm)}</b> {settings.product}</span>
                 <button type="button" onClick={() => setSeed(s => s + 1)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11.5px] font-medium text-slate-600 hover:border-violet-300 hover:text-violet-700"><Icon d={I.shuffle} className="w-3.5 h-3.5" />Shuffle</button>
@@ -1103,7 +932,7 @@ function App() {
                   <g key={b.uid} data-x={x.toFixed(2)} data-y={y.toFixed(2)} className={`bead-g ${isDrag ? 'no-anim' : ''}`}
                     style={{ transform: `translate(${x}px, ${y}px) scale(${isDrag ? 1.12 : 1})`, cursor: isDrag ? 'grabbing' : 'grab', opacity: isDrag && trashHot ? .45 : 1 }}
                     onPointerDown={e => onBeadDown(e, b.uid)}>
-                    <Bead matId={b.mat} size={b.size} scale={layout.scale} rot={rot} hang={snap && layout.kind === 'linear' ? 0 : 180} seedKey={b.uid} selected={selected === b.uid} lifted={isDrag} />
+                    <Bead matId={b.mat} size={b.size} scale={layout.scale} rot={rot} hang={snap && layout.kind === 'linear' ? 0 : 180} selected={selected === b.uid} lifted={isDrag} />
                   </g>
                 );
               })}
@@ -1150,18 +979,18 @@ function App() {
                   <div className="grid h-16 w-16 place-items-center rounded-xl bg-slate-50 ring-1 ring-slate-100"><BeadThumb matId={selBead.mat} size={selBead.size} px={4.6} box={60} /></div>
                   <div className="min-w-0">
                     <div className="truncate text-[14px] font-semibold text-slate-800">{MAT[selBead.mat].name}</div>
-                    <div className={`text-[11.5px] text-slate-500 ${MAT[selBead.mat].photo ? '' : 'capitalize'}`}>{MAT[selBead.mat].photo ? `${typeLabel(MAT[selBead.mat])}${MAT[selBead.mat].colorGroup ? ' · ' + MAT[selBead.mat].colorGroup : ''}${MAT[selBead.mat].dangle ? ' · hangs from the cord' : ''}` : `${SHAPES[MAT[selBead.mat].shape].label} · ${MAT[selBead.mat].finish}`}</div>
+                    <div className="text-[11.5px] text-slate-500">{typeLabel(MAT[selBead.mat])}{MAT[selBead.mat].colorGroup ? ' · ' + MAT[selBead.mat].colorGroup : ''}{MAT[selBead.mat].dangle ? ' · hangs from the cord' : ''}</div>
                     <div className="text-[11.5px] text-slate-500">{selBead.size} mm · <b className="text-slate-600">{fmtMm(beadLen(selBead))} mm</b> on the cord</div>
                   </div>
                 </div>
-                <div className="mt-3 mb-1 text-[11px] font-medium text-slate-400">{MAT[selBead.mat].photo ? 'Size (longest side)' : 'Diameter'}</div>
+                <div className="mt-3 mb-1 text-[11px] font-medium text-slate-400">Size (longest side)</div>
                 <div className="flex flex-wrap gap-1">
-                  {MAT[selBead.mat].photo && <Chip active={selBead.size === MAT[selBead.mat].size} onClick={() => updateSel({ size: MAT[selBead.mat].size })} title="Real photographed size">Actual {fmtMm(MAT[selBead.mat].size)}mm</Chip>}
-                  {SIZES.map(s => <Chip key={s} active={selBead.size === s} onClick={() => updateSel({ size: s })}>{s}mm</Chip>)}
+                  {<Chip active={selBead.size === MAT[selBead.mat].size} onClick={() => updateSel({ size: MAT[selBead.mat].size })} title="Real photographed size">Actual {fmtMm(MAT[selBead.mat].size)}mm</Chip>}
+                  {SIZES.filter(s => s !== MAT[selBead.mat].size).map(s => <Chip key={s} active={selBead.size === s} onClick={() => updateSel({ size: s })}>{s}mm</Chip>)}
                 </div>
                 <div className="mt-3 mb-1 text-[11px] font-medium text-slate-400">Swap material</div>
-                <select value={selBead.mat} onChange={e => { const m = MAT[e.target.value]; updateSel({ mat: m.id, size: m.photo || MAT[selBead.mat].photo ? m.size : selBead.size }); }} className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] outline-none focus:border-violet-400">
-                  {[...USER_GROUPS.map(g => ({ g, sample: false })), ...SAMPLE_GROUPS.map(g => ({ g, sample: true }))].map(({ g, sample }) => <optgroup key={(sample ? 's' : 'u') + g} label={sample && HAS_USER ? `Sample · ${g}` : g}>{CATALOG.filter(m => m.group === g && !!m.sample === sample).map(m => <option key={m.id} value={m.id}>{m.name} ({typeLabel(m)})</option>)}</optgroup>)}
+                <select value={selBead.mat} onChange={e => { const m = MAT[e.target.value]; updateSel({ mat: m.id, size: m.size }); }} className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] outline-none focus:border-violet-400">
+                  {USER_GROUPS.map(g => <optgroup key={g} label={g}>{CATALOG.filter(m => m.group === g).map(m => <option key={m.id} value={m.id}>{m.name} ({typeLabel(m)})</option>)}</optgroup>)}
                 </select>
                 <div className="mt-3 grid grid-cols-4 gap-1.5">
                   <button type="button" onClick={() => moveSel(-1)} title="Move earlier (Alt+←)" className="flex items-center justify-center rounded-lg border border-slate-200 py-1.5 text-slate-600 hover:border-violet-300 hover:text-violet-700"><Icon d={I.left} /></button>
@@ -1298,7 +1127,20 @@ function App() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+// Shown when assets/beads/catalog.js is missing or empty
+function NoBeads() {
+  return (
+    <div className="grid h-full place-items-center p-6">
+      <div className="max-w-md rounded-2xl bg-white p-7 text-center shadow-sm ring-1 ring-slate-200">
+        <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white"><Icon d={I.beads} className="w-5 h-5" /></div>
+        <h1 className="text-[17px] font-bold text-slate-800">Bead list not found</h1>
+        <p className="mt-2 text-[13px] leading-relaxed text-slate-500">Beadly Studio reads its beads from <code className="rounded bg-slate-100 px-1">assets/beads/catalog.js</code>. Make sure that file is next to this page, or rebuild it with <code className="rounded bg-slate-100 px-1">py tools\build_bead_catalog.py</code>. See the README for details.</p>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(HAS_USER ? <App /> : <NoBeads />);
 </script>
 </body>
 </html>
