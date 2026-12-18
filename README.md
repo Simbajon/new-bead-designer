@@ -108,7 +108,11 @@ Suggestions use our gems and pearls as the main beads and our gold or silver spa
 ### The easy way: the ＋ Add bead button
 
 1. In the **Beads** tab, click **＋ Add bead**.
-2. **First time only:** the studio asks for a GitHub access token, so it's allowed to save beads to the repository. Follow the steps on that screen: create a *fine-grained token* for **new-bead-designer** with **Contents: Read and write**, then paste it in. The token is remembered in that browser. The repository belongs to the **Simbajon** GitHub account, so create the token while signed in to that account.
+2. **First time only:** the studio asks for a GitHub access token, so it's allowed to save beads to the repository. The token is remembered in that browser. Which kind you need depends on whose account you're using:
+   - **Your own GitHub account (collaborator):** accept the collaborator invitation first. Then create a **classic** token with only **public_repo** ticked; the setup screen has a link that ticks it for you. GitHub's fine-grained tokens can't edit a repository owned by someone else's personal account.
+   - **The Simbajon account (owner):** create a **fine-grained** token for **new-bead-designer** only, with **Contents: Read and write**.
+
+   Pick the matching option on the setup screen and follow its steps.
 3. **Choose a photo** of one bead, or drag it in. A photo on white paper or plain cloth is fine: leave **Remove plain background** ticked and use the slider until only the bead is left. A PNG that's already cut out is used as it is.
 4. Fill in:
    - the **name**, for example *Sky Blue Crystal*
@@ -270,7 +274,7 @@ The website updates a minute or two later. If you still see the old version, pre
 | A bead looks the wrong size | Set its `"mm"` in `catalog.js` (section 5), or check the photo was taken at the same scale as the others. |
 | A charm hangs from the wrong spot | Change its `"anchor"` in `catalog.js` (section 5). |
 | Add bead says GitHub didn't accept the token | The token is mistyped or has expired. Click **disconnect** at the bottom of the Add bead window and connect again with a new token. |
-| Add bead says the token isn't allowed to change the repository | Create the token again with **Only select repositories → new-bead-designer** and **Contents: Read and write**. |
+| Add bead says the token isn't allowed to change the repository | Collaborator: make sure you accepted the invitation, and that the classic token has **public_repo** ticked. Owner: create the fine-grained token again with **Only select repositories → new-bead-designer** and **Contents: Read and write**. |
 | Bits of the bead disappear when removing the background | Move the slider toward **Gentle**, or photograph it on plain white paper with even light. |
 | The website didn't update after pushing | Wait two minutes, then press Ctrl + Shift + R. |
 | The design disappeared | Designs are saved per browser. Open the studio in the browser you used before. |
