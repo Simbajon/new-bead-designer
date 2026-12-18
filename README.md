@@ -1,6 +1,6 @@
 # Beadly Studio 💎
 
-A design studio for bead bracelets and necklaces, made from our own beads. Pick beads, line them up on a strand, and the studio tells you whether the piece will fit and how many beads to add or remove.
+A design studio for bead bracelets, necklaces, rings and keychains, made from our own beads. Pick beads, line them up on a strand, and the studio tells you whether the piece will fit and how many beads to add or remove.
 
 **Open it here:** https://simbajon.github.io/new-bead-designer/
 
@@ -62,9 +62,9 @@ The screen has three parts: **beads on the left**, **your design in the middle**
 
 ## 2. Getting the size right
 
-Use the **Size & fit** panel on the right.
+Use the **Size & fit** panel on the right. The **Size chart ↗** button at the top of the panel opens [our size charts on Google Drive](https://drive.google.com/drive/folders/1k7GzinsIIMmA55CzdzUNQu6xBWj1EDvs), which have the bracelet, necklace, ring and anklet guides. It's hidden for keychains, which don't need one.
 
-1. Choose **Bracelet** or **Necklace**.
+1. Choose **Bracelet**, **Necklace**, **Ring** or **Keychain**.
 2. **Bracelet:** enter the **wrist measurement** in cm. Measure snugly around the wrist bone, or tap a preset (XS 14 – XXL 19). Then choose how loose it should feel:
    - **Exact** = no extra room
    - **Snug** = +1 cm
@@ -72,8 +72,12 @@ Use the **Size & fit** panel on the right.
    - **Loose** = +2 cm
    - **Auto** = adds more room for chunkier beads, which take up space on the inside of the bracelet
 
-   **Necklace:** enter the finished length, or tap a preset (Choker 40, Princess 45, Matinee 55…).
-3. Choose the **closure**. A stretch cord adds nothing. A clasp adds its own length: magnetic 12 mm, lobster 15 mm, toggle 22 mm, or type your own.
+   **Necklace:** enter the finished length in cm, or tap one of the lengths from our necklace chart: 14″, 16″, 18″, 20″, 24″, 30″ or 33″.
+
+   **Ring:** pick the ring size (US / UK, from our ring chart). Or wrap a paper strip around the finger and type its length in mm. Because the beads sit *outside* the finger, the cord running through them has to be longer than the finger by π × the bead thickness. The studio adds that for you. It also shows the **inner opening**, which should come out close to the finger size.
+
+   **Keychain:** there's no size to hit. Keychains are custom, so the studio just shows the length. The "rough length" box is only used to size the suggested designs. Keychains open in the **Line** view.
+3. **Bracelets and necklaces only:** choose the **closure**. A stretch cord adds nothing. A clasp adds its own length: magnetic 12 mm, lobster 15 mm, toggle 22 mm, or type your own.
 
 The studio then shows:
 - **Exact fit** (green): within ±3 mm of the target. You can change that tolerance.
