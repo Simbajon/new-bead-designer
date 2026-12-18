@@ -708,13 +708,14 @@ function GitHubConnect({ onDone, onCancel }) {
   const start = loadGh() || defaultRepo();
   const [owner, setOwner] = useState(start.owner), [repo, setRepo] = useState(start.repo), [branch, setBranch] = useState(start.branch || 'main');
   const [token, setToken] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const [who, setWho] = useState('collaborator');   // 'owner' | 'collaborator'
   const connect = async () => {
     const cfg = { owner: owner.trim(), repo: repo.trim(), branch: branch.trim() || 'main', token: token.trim() };
     if (!cfg.token) { setErr('Paste the access token first.'); return; }
     setBusy(true); setErr('');
     try {
       const info = await gh(cfg, 'GET', '');
-      if (info.permissions && info.permissions.push === false) throw new Error(`This GitHub account can't change ${cfg.owner}/${cfg.repo}.`);
+      if (info.permissions && info.permissions.push === false) throw new Error(`This GitHub account can't change ${cfg.owner}/${cfg.repo} yet. If you were invited as a collaborator, accept the invitation first.`);
       await ghGetFile(cfg, CATALOG_PATH);
       saveGh(cfg); onDone(cfg);
     } catch (e) { setErr(e.message === 'not found' ? `Couldn't find ${cfg.owner}/${cfg.repo} with this token. Check the names, and that the token was given access to this repository.` : e.message); }
@@ -723,16 +724,27 @@ function GitHubConnect({ onDone, onCancel }) {
   return (
     <div className="p-6">
       <h2 className="text-[17px] font-bold text-slate-800">Connect to GitHub (one time)</h2>
-      <p className="mt-1.5 text-[13px] leading-relaxed text-slate-500">New beads are saved straight into the <b>{owner}/{repo}</b> repository, so they appear on the website for everyone. To allow that, the studio needs an access token. It's like a password that can only edit this one repository.</p>
-      <ol className="mt-3 list-decimal space-y-1 pl-5 text-[12.5px] leading-relaxed text-slate-600">
-        <li>Signed in to GitHub as <b>{owner}</b>, open <a className="font-semibold text-violet-700 underline" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">New fine-grained token</a>.</li>
-        <li>Name it <i>Beadly Studio</i> and pick an expiration date.</li>
-        <li>Under <b>Repository access</b>, choose <b>Only select repositories</b> → <b>{repo}</b>.</li>
-        <li>Under <b>Permissions → Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>.</li>
-        <li>Click <b>Generate token</b>, copy it, and paste it below.</li>
-      </ol>
+      <p className="mt-1.5 text-[13px] leading-relaxed text-slate-500">New beads are saved straight into the <b>{owner}/{repo}</b> repository, so they appear on the website for everyone. To allow that, the studio needs a GitHub access token: a password made just for the studio, which you can cancel at any time in GitHub's settings.</p>
+      <div className="mt-3"><Segmented size="sm" value={who} onChange={setWho} options={[{ value: 'collaborator', label: `I'm a collaborator on ${repo}` }, { value: 'owner', label: `I'm ${owner}` }]} /></div>
+      {who === 'owner' ? (
+        <ol className="mt-3 list-decimal space-y-1 pl-5 text-[12.5px] leading-relaxed text-slate-600">
+          <li>Signed in to GitHub as <b>{owner}</b>, open <a className="font-semibold text-violet-700 underline" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">New fine-grained token</a>.</li>
+          <li>Name it <i>Beadly Studio</i> and pick an expiration date.</li>
+          <li>Under <b>Repository access</b>, choose <b>Only select repositories</b> → <b>{repo}</b>.</li>
+          <li>Under <b>Permissions → Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>.</li>
+          <li>Click <b>Generate token</b>, copy it, and paste it below.</li>
+        </ol>
+      ) : (<>
+        <ol className="mt-3 list-decimal space-y-1 pl-5 text-[12.5px] leading-relaxed text-slate-600">
+          <li>Make sure you've <b>accepted the collaborator invitation</b> to {owner}/{repo} (it's in your GitHub notifications or email).</li>
+          <li>Signed in to <b>your own</b> GitHub account, open <a className="font-semibold text-violet-700 underline" href="https://github.com/settings/tokens/new?scopes=public_repo&description=Beadly%20Studio" target="_blank" rel="noopener noreferrer">New personal access token (classic)</a>.</li>
+          <li>Pick an expiration date. Leave only <b>public_repo</b> ticked; the link ticks it for you.</li>
+          <li>Click <b>Generate token</b>, copy it, and paste it below.</li>
+        </ol>
+        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] leading-snug text-amber-800 ring-1 ring-amber-200">GitHub's newer “fine-grained” tokens can't edit a repository that belongs to someone else's personal account, so a classic token is needed here. It can change any public repository your account is allowed to change, not just this one, so keep it private.</p>
+      </>)}
       <div className="mt-4 space-y-3">
-        <Field label="Access token" hint="Saved only in this browser on this device. Anyone using this browser could change the repository, so only connect on your own devices."><input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} placeholder="github_pat_…" className={inputCls} /></Field>
+        <Field label="Access token" hint="Saved only in this browser on this device. Anyone using this browser could change the repository, so only connect on your own devices."><input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} placeholder={who === 'owner' ? 'github_pat_…' : 'ghp_…'} className={inputCls} /></Field>
         <details className="text-[12px] text-slate-500"><summary className="cursor-pointer select-none">Repository details</summary>
           <div className="mt-2 grid grid-cols-3 gap-2">
             <Field label="Owner"><input value={owner} onChange={e => setOwner(e.target.value)} className={inputCls} /></Field>
