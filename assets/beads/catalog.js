@@ -64,6 +64,7 @@ window.BEADLY_ASSETS = {
   {"file": "bean/pink/magenta bean shaped.png", "name": "Magenta Bean Shaped", "category": "Bean", "colorGroup": "pink", "kind": "bead", "spacer": false, "color": "#c85379", "img": [213, 132], "box": [10, 10, 193, 112], "anchor": [0.5, 0.5], "mm": 4, "mmLocked": true, "tags": ["blush", "pastel"]},
   {"file": "letters-square/black/black square b.png", "name": "Black Square B", "category": "Letters-Square", "colorGroup": "black", "kind": "bead", "spacer": false, "color": "#545e6d", "img": [188, 191], "box": [9, 9, 170, 173], "anchor": [0.5, 0.5], "mm": 9, "mmLocked": true, "tags": ["mono"]},
   {"file": "letters-foil/pink/pink foil b.png", "name": "Pink Foil B", "category": "Letters-Foil", "colorGroup": "pink", "kind": "bead", "spacer": false, "color": "#8e5b8e", "img": [281, 360], "box": [15, 15, 252, 330], "anchor": [0.5, 0.5], "mm": 14, "mmLocked": true, "tags": ["blush", "pastel"]},
-  {"file": "wood/brown/four hexagon.png", "name": "Four Hexagon", "category": "Wood", "colorGroup": "brown", "kind": "bead", "spacer": false, "color": "#573f28", "img": [143, 154], "box": [8, 8, 127, 138], "anchor": [0.5, 0.5], "mm": 6, "mmLocked": true, "tags": []}
+  {"file": "wood/brown/four hexagon.png", "name": "Four Hexagon", "category": "Wood", "colorGroup": "brown", "kind": "bead", "spacer": false, "color": "#573f28", "img": [143, 154], "box": [8, 8, 127, 138], "anchor": [0.5, 0.5], "mm": 6, "mmLocked": true, "tags": []},
+  {"file": "letters-square/green/lime candy b.png", "name": "Lime Candy B", "category": "Letters-Square", "colorGroup": "green", "kind": "bead", "spacer": false, "color": "#7cb054", "img": [155, 163], "box": [8, 8, 139, 147], "anchor": [0.5, 0.5], "mm": 9, "mmLocked": true, "tags": ["earth", "ocean"]}
  ]
 };
