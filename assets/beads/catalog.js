@@ -65,6 +65,7 @@ window.BEADLY_ASSETS = {
   {"file": "letters-square/black/black square b.png", "name": "Black Square B", "category": "Letters-Square", "colorGroup": "black", "kind": "bead", "spacer": false, "color": "#545e6d", "img": [188, 191], "box": [9, 9, 170, 173], "anchor": [0.5, 0.5], "mm": 9, "mmLocked": true, "tags": ["mono"]},
   {"file": "letters-foil/pink/pink foil b.png", "name": "Pink Foil B", "category": "Letters-Foil", "colorGroup": "pink", "kind": "bead", "spacer": false, "color": "#8e5b8e", "img": [281, 360], "box": [15, 15, 252, 330], "anchor": [0.5, 0.5], "mm": 14, "mmLocked": true, "tags": ["blush", "pastel"]},
   {"file": "wood/brown/four hexagon.png", "name": "Four Hexagon", "category": "Wood", "colorGroup": "brown", "kind": "bead", "spacer": false, "color": "#573f28", "img": [143, 154], "box": [8, 8, 127, 138], "anchor": [0.5, 0.5], "mm": 6, "mmLocked": true, "tags": []},
-  {"file": "letters-square/green/lime candy b.png", "name": "Lime Candy B", "category": "Letters-Square", "colorGroup": "green", "kind": "bead", "spacer": false, "color": "#7cb054", "img": [155, 163], "box": [8, 8, 139, 147], "anchor": [0.5, 0.5], "mm": 9, "mmLocked": true, "tags": ["earth", "ocean"]}
+  {"file": "letters-square/green/lime candy b.png", "name": "Lime Candy B", "category": "Letters-Square", "colorGroup": "green", "kind": "bead", "spacer": false, "color": "#7cb054", "img": [155, 163], "box": [8, 8, 139, 147], "anchor": [0.5, 0.5], "mm": 9, "mmLocked": true, "tags": ["earth", "ocean"]},
+  {"file": "seed/gold/gold seed.png", "name": "Gold Seed", "category": "Seed", "colorGroup": "gold", "kind": "bead", "spacer": false, "color": "#2d2a20", "img": [103, 99], "box": [6, 6, 91, 87], "anchor": [0.5, 0.5], "mm": 3, "mmLocked": true, "tags": ["gold"]}
  ]
 };
