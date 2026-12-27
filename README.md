@@ -28,7 +28,7 @@ The screen has three parts: **beads on the left**, **your design in the middle**
 ### Adding beads
 - **Click** a bead on the left to add it. It goes right after the bead you've selected, or at the end if nothing is selected.
 - **Drag** a bead from the left onto the design to drop it exactly where you want it.
-- Use the **colour buttons** (Pink, Blue, Gold…) or the **search box** to find beads quickly.
+- Use the **type buttons** (Gems, Pearls, Spacers, Charms…) to show just one kind of bead without scrolling, the **colour buttons** (Pink, Blue, Gold…) to narrow it down further, or the **search box**. The colour buttons only list colours that exist in the chosen type.
 - **Bead size** at the top-left is normally on **Actual**, which uses each bead's real size. Pick 4–12 mm only if you want to try a bead at a different size.
 
 ### Changing the design

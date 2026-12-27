@@ -978,6 +978,7 @@ function App() {
   const [activeSize, setActiveSize] = useState('preset');
   const [lastMat, setLastMat] = useState(() => (CATALOG.find(m => m.group === 'Gems') || CATALOG[0]).id);
   const [colorFilter, setColorFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
   const [leftTab, setLeftTab] = useState('beads');
   const [palette, setPalette] = useState('blush');
   const [seed, setSeed] = useState(1);
@@ -1013,7 +1014,7 @@ function App() {
       registerBead(entry, keepUrl || undefined);
       addPending({ op: 'put', file, entry, dataUrl: keepUrl });
       if (before && before.size !== entry.mm) hist.commit(prev => prev.map(b => (b.mat === id && b.size === before.size ? { ...b, size: entry.mm } : b)));
-      if (added) { setLastMat(id); setLeftTab('beads'); setQuery(''); setColorFilter('all'); }
+      if (added) { setLastMat(id); setLeftTab('beads'); setQuery(''); setColorFilter('all'); setTypeFilter('all'); }
       say(added ? `Saved “${entry.name}”. It'll be on the website in a minute or two.` : `Saved changes to “${entry.name}”`, 4000);
     }
     setCatVer(v => v + 1);
@@ -1261,8 +1262,12 @@ function App() {
 
   const q = query.toLowerCase();
   const filtered = CATALOG.filter(m => (!q || m.name.toLowerCase().includes(q) || typeLabel(m).toLowerCase().includes(q) || (m.colorGroup || '').includes(q))
+    && (typeFilter === 'all' || m.group === typeFilter)
     && (colorFilter === 'all' || m.colorGroup === colorFilter));
-  const colorGroups = [...new Set(CATALOG.map(m => m.colorGroup).filter(Boolean))].sort();
+  // colour buttons show only the colours that exist in the chosen type
+  const colorGroups = [...new Set(CATALOG.filter(m => typeFilter === 'all' || m.group === typeFilter).map(m => m.colorGroup).filter(Boolean))].sort();
+  const pickType = t => { setTypeFilter(t); if (colorFilter !== 'all' && !CATALOG.some(m => (t === 'all' || m.group === t) && m.colorGroup === colorFilter)) setColorFilter('all'); };
+  const filterLabel = 'mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400';
   const hangPx = beads.reduce((a, b) => (MAT[b.mat].dangle ? Math.max(a, b.size * outF(MAT[b.mat]) * layout.scale) : a), 0);
   const S = STATUS_STYLE[sz.status];
 
@@ -1318,10 +1323,24 @@ function App() {
                 {SIZES.map(s => <Chip key={s} active={activeSize === s} onClick={() => setActiveSize(s)}>{s}mm</Chip>)}
               </div>
               <p className="mb-3 rounded-lg bg-violet-50/70 px-2.5 py-2 text-[11.5px] leading-snug text-violet-700">Click a bead to add it after the selected bead, or drag it onto the canvas to drop it exactly where you want.</p>
+              {USER_GROUPS.length > 1 && (<>
+                <div className={filterLabel}>Type</div>
+                <div className="mb-3 flex flex-wrap gap-1">
+                  <Chip active={typeFilter === 'all'} onClick={() => pickType('all')}>All types</Chip>
+                  {USER_GROUPS.map(g => <Chip key={g} active={typeFilter === g} onClick={() => pickType(g)}>{g} <span className={typeFilter === g ? 'text-violet-200' : 'text-slate-400'}>{CATALOG.filter(m => m.group === g).length}</span></Chip>)}
+                </div>
+              </>)}
+              {colorGroups.length > 1 && (<div className={filterLabel}>Colour</div>)}
               {colorGroups.length > 1 && (
                 <div className="mb-3 flex flex-wrap gap-1">
                   <Chip active={colorFilter === 'all'} onClick={() => setColorFilter('all')}>All colours</Chip>
                   {colorGroups.map(c => <Chip key={c} active={colorFilter === c} onClick={() => setColorFilter(c)}><span className="capitalize">{c}</span></Chip>)}
+                </div>
+              )}
+              {filtered.length === 0 && (
+                <div className="mb-4 rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-[12px] text-slate-500">
+                  No beads match these filters.{' '}
+                  <button type="button" className="font-semibold text-violet-700 underline" onClick={() => { setTypeFilter('all'); setColorFilter('all'); setQuery(''); }}>Show all beads</button>
                 </div>
               )}
               {USER_GROUPS.map(g => {
